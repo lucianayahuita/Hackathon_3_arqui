@@ -1,0 +1,10 @@
+{
+  "name": "hackathon3-arqui",
+  "private": true,
+  "description": "Raíz del monorepo: scripts de coordinación (sin dependencias)",
+  "scripts": {
+    "smoke": "node scripts/smoke/smoke.mjs",
+    "smoke:http": "node scripts/smoke/smoke.mjs --solo-http",
+    "generar:servicios": "node scripts/generar-servicios.mjs"
+  }
+}

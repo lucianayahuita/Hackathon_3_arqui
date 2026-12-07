@@ -1,0 +1,143 @@
+# Dueño: Axl.
+# Uso diario (desarrollo):  docker compose up -d            → solo Postgres + Redpanda
+# Consola Kafka (opcional): docker compose --profile tools up -d   → http://localhost:8080
+# Demo containerizada:      docker compose --profile full up -d --build
+# Día anterior:             docker compose --profile full --profile tools pull   (lección 3)
+
+name: hackathon3
+
+x-ms: &ms
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    redpanda: { condition: service_healthy }
+  profiles: ["full"]
+
+services:
+  postgres:
+    # Si el kata pide series de tiempo: cambiar por timescale/timescaledb:latest-pg16 (misma config)
+    image: postgres:16-alpine
+    container_name: hack-postgres
+    environment:
+      POSTGRES_USER: hack
+      POSTGRES_PASSWORD: hack
+      POSTGRES_DB: postgres
+    ports:
+      - "5433:5432" # host 5433 para no chocar con un Postgres local
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hack"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redpanda:
+    # Kafka API compatible, un solo binario (sin Zookeeper).
+    # Configuración probada para Docker Desktop en Windows: 1 core, 512M, modo dev-container,
+    # dos listeners (interno para contenedores, externo localhost:9092 para servicios en el host).
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.18
+    container_name: hack-redpanda
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --reserve-memory=0M
+      - --overprovisioned
+      - --check=false
+      - --node-id=0
+      - --kafka-addr=internal://0.0.0.0:9093,external://0.0.0.0:9092
+      - --advertise-kafka-addr=internal://redpanda:9093,external://localhost:9092
+    ports:
+      - "9092:9092"
+    volumes:
+      - rpdata:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  console:
+    image: docker.redpanda.com/redpandadata/console:v2.8.5
+    container_name: hack-console
+    profiles: ["tools"]
+    environment:
+      KAFKA_BROKERS: redpanda:9093
+    ports:
+      - "8080:8080"
+    depends_on:
+      redpanda: { condition: service_healthy }
+
+  # ---------- Perfil "full": demo containerizada ----------
+  ms-modulo1:
+    <<: *ms
+    build: ./services/ms-modulo1
+    env_file: ./services/ms-modulo1/.env.example
+    environment:
+      DATABASE_URL: postgresql://hack:hack@postgres:5432/db_modulo1?schema=public
+      KAFKA_BROKERS: redpanda:9093
+      EVENT_SUBSCRIBERS: http://ms-modulo2:3002,http://ms-modulo4:3004
+    ports: ["3001:3001"]
+  ms-modulo2:
+    <<: *ms
+    build: ./services/ms-modulo2
+    env_file: ./services/ms-modulo2/.env.example
+    environment:
+      DATABASE_URL: postgresql://hack:hack@postgres:5432/db_modulo2?schema=public
+      KAFKA_BROKERS: redpanda:9093
+    ports: ["3002:3002"]
+  ms-modulo3:
+    <<: *ms
+    build: ./services/ms-modulo3
+    env_file: ./services/ms-modulo3/.env.example
+    environment:
+      DATABASE_URL: postgresql://hack:hack@postgres:5432/db_modulo3?schema=public
+      KAFKA_BROKERS: redpanda:9093
+      EVENT_SUBSCRIBERS: http://ms-modulo5:3005,http://ms-modulo6:3006
+    ports: ["3003:3003"]
+  ms-modulo4:
+    <<: *ms
+    build: ./services/ms-modulo4
+    env_file: ./services/ms-modulo4/.env.example
+    environment:
+      DATABASE_URL: postgresql://hack:hack@postgres:5432/db_modulo4?schema=public
+      KAFKA_BROKERS: redpanda:9093
+    ports: ["3004:3004"]
+  ms-modulo5:
+    <<: *ms
+    build: ./services/ms-modulo5
+    env_file: ./services/ms-modulo5/.env.example
+    environment:
+      DATABASE_URL: postgresql://hack:hack@postgres:5432/db_modulo5?schema=public
+      KAFKA_BROKERS: redpanda:9093
+    ports: ["3005:3005"]
+  ms-modulo6:
+    <<: *ms
+    build: ./services/ms-modulo6
+    env_file: ./services/ms-modulo6/.env.example
+    environment:
+      DATABASE_URL: postgresql://hack:hack@postgres:5432/db_modulo6?schema=public
+      KAFKA_BROKERS: redpanda:9093
+    ports: ["3006:3006"]
+
+  web:
+    profiles: ["full"]
+    build: ./apps/web
+    container_name: hack-web
+    environment:
+      MS1_URL: http://ms-modulo1:3001
+      MS2_URL: http://ms-modulo2:3002
+      MS3_URL: http://ms-modulo3:3003
+      MS4_URL: http://ms-modulo4:3004
+      MS5_URL: http://ms-modulo5:3005
+      MS6_URL: http://ms-modulo6:3006
+    ports: ["3000:3000"]
+    depends_on: [ms-modulo1, ms-modulo2, ms-modulo3, ms-modulo4, ms-modulo5, ms-modulo6]
+
+volumes:
+  pgdata:
+  rpdata:
