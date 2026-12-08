@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Ingreso genérico con selector de rol (simulado en localStorage, listo para
- * adaptarse al dominio y autenticación del kata).
- * Se dibuja fixed inset-0 z-50 encima del AppShell.
+ * Ingreso por rol de NeoLend (7 roles, sesión simulada en localStorage).
+ * La autorización real la valida cada microservicio con x-rol / x-usuario.
+ * Se dibuja fixed inset-0 z-50 encima del AppShell (no toca archivos de Axl). Dueña: Luciana.
  */
 import { ArrowRight, Check, Eye, EyeOff, Lock, ShieldCheck, User } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MODULOS, SISTEMA } from "@/lib/modules";
-import { guardarRol, ROLES, type Rol, type RolId } from "@/lib/rol";
+import { guardarRol, ROLES, rutaInicial, type Rol, type RolId } from "@/lib/rol";
 import { cn } from "@/lib/utils";
 
 function TopologyDiagram() {
@@ -41,14 +41,14 @@ function TopologyDiagram() {
         Event Bus
       </text>
       <text x="180" y="84" textAnchor="middle" className="fill-zinc-400 text-[9px]">
-        Kafka · HTTP
+        Redpanda · Plan B
       </text>
 
       {/* Microservice nodes */}
       {[
-        { y: 14, label: "M1 · M2" },
-        { y: 56, label: "M3 · M4" },
-        { y: 98, label: "M5 · M6" },
+        { y: 14, label: "Crédito · Score" },
+        { y: 56, label: "Pago · Cobro" },
+        { y: 98, label: "Fondo · Fraude" },
       ].map((node) => (
         <g key={node.label}>
           <path d={`M224 ${node.y + 18} H264`} className="stroke-zinc-600" strokeWidth="1.25" />
@@ -65,7 +65,7 @@ function TopologyDiagram() {
             x="308"
             y={node.y + 22}
             textAnchor="middle"
-            className="fill-zinc-200 text-[10px] font-medium"
+            className="fill-zinc-200 text-[9px] font-medium"
           >
             {node.label}
           </text>
@@ -91,9 +91,7 @@ export default function IngresarPage() {
 
   function entrar() {
     guardarRol(elegido);
-    router.replace(
-      rolActual.rutas === "*" || rolActual.rutas.includes("/") ? "/" : rolActual.rutas[0],
-    );
+    router.replace(rutaInicial(rolActual));
   }
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -121,7 +119,7 @@ export default function IngresarPage() {
           </div>
           <div>
             <p className="text-base font-semibold tracking-tight text-zinc-50">{SISTEMA.nombre}</p>
-            <p className="text-xs text-zinc-400">Acceso unificado de módulos</p>
+            <p className="text-xs text-zinc-400">Plataforma FinTech de crédito digital</p>
           </div>
         </div>
 
@@ -131,7 +129,7 @@ export default function IngresarPage() {
               {SISTEMA.lema}
             </h2>
             <p className="max-w-sm text-sm leading-relaxed text-zinc-400">
-              Plataforma modular con puerta de enlace centralizada, eventos asíncronos y control de acceso por perfil.
+              Scoring con datos alternativos, aprobación automática hasta USD 500 en menos de 90 segundos y trazabilidad firmada para la Superintendencia.
             </p>
           </div>
 
@@ -143,7 +141,7 @@ export default function IngresarPage() {
 
       {/* Área principal de ingreso */}
       <main className="flex items-center justify-center overflow-y-auto px-6 py-10 lg:col-span-7 lg:px-12">
-        <div className="w-full max-w-md space-y-7">
+        <div className="w-full max-w-xl space-y-7">
           {/* Marca compacta solo en móvil */}
           <div className="flex items-center gap-2.5 lg:hidden">
             <div className="grid size-9 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">
@@ -157,7 +155,7 @@ export default function IngresarPage() {
               Iniciar sesión
             </h1>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Ingresa tus credenciales o selecciona un perfil operativo para acceder al sistema.
+              Selecciona tu perfil: cada rol ve solo sus módulos y acciones.
             </p>
           </header>
 
@@ -215,7 +213,7 @@ export default function IngresarPage() {
             {/* Selector de rol */}
             <fieldset className="space-y-2.5">
               <legend className="text-sm font-medium text-foreground">Perfil de acceso</legend>
-              <div className="grid gap-2" role="radiogroup" aria-label="Perfil de acceso">
+              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Perfil de acceso">
                 {ROLES.map((r, index) => {
                   const seleccionado = elegido === r.id;
                   return (
@@ -229,7 +227,7 @@ export default function IngresarPage() {
                       onDoubleClick={entrar}
                       onKeyDown={(e) => onRadioKeyDown(e, index)}
                       className={cn(
-                        "flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-[border-color,background-color] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                        "flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-[border-color,background-color] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                         seleccionado
                           ? "border-primary bg-primary/[0.04]"
                           : "border-border bg-card hover:bg-muted/50",
@@ -274,7 +272,7 @@ export default function IngresarPage() {
           <footer className="flex items-start gap-2.5 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground">
             <ShieldCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             <span>
-              Modo prototipo: la sesión se guarda localmente por rol sin validación de contraseña hasta integrar el dominio del kata.
+              Prototipo: la autenticación real está fuera de alcance. El rol elegido viaja en cada petición y los microservicios rechazan (403) las acciones no permitidas.
             </span>
           </footer>
         </div>
