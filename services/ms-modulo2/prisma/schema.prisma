@@ -1,4 +1,3 @@
-// Modelo de ejemplo. Reemplaza "Registro" por la entidad real del kata (ver contracts/).
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,33 +7,102 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Registro {
-  id         Int      @id @default(autoincrement())
-  codigo     String   @unique
-  nombre     String
-  estado     String   @default("PENDIENTE") // PENDIENTE | EN_PROCESO | COMPLETADO | RECHAZADO
-  monto      Float    @default(0)
-  activo     Boolean  @default(true) // baja lógica
-  creadoEn   DateTime @default(now())
+enum RanuraModelo {
+  AZUL
+  VERDE
+}
+
+enum BandaRiesgo {
+  A
+  B
+  C
+  D
+}
+
+enum FuenteBuro {
+  EN_VIVO
+  CACHE
+  SIN_BURO
+}
+
+model ModeloScoring {
+  id          Int             @id @default(autoincrement())
+  version     String          @unique
+  ranura      RanuraModelo
+  activo      Boolean         @default(false)
+  pesos       Json
+  intercepto  Float
+  umbral      Int             @default(650)
+  creadoEn    DateTime        @default(now())
+  activadoEn  DateTime?
+  decisiones  DecisionScore[]
+  activaciones ModeloActivacion[]
+
+  @@index([ranura, creadoEn])
+}
+
+model PerfilAlternativo {
+  documento                String @id
+  documentoHash            String @unique
+  pagoServiciosPct         Float
+  antiguedadTelefoniaMeses Int
+  recargasMes              Int
+  transaccionesBilletera   Int
+  comprasEcommerce         Int
+  devolucionesEcommerce    Int
+}
+
+model CacheBuro {
+  documento String   @id
+  documentoHash String @unique
+  respuesta Json
+  fecha     DateTime @default(now())
+  expiraEn  DateTime
+}
+
+model DecisionScore {
+  id            Int           @id @default(autoincrement())
+  solicitudId   String        @unique
+  documento     String
+  documentoHash String
+  score         Int
+  banda         BandaRiesgo
+  shap          Json
+  entradas      Json
+  modeloVersion String
+  modelo        ModeloScoring @relation(fields: [modeloVersion], references: [version])
+  fuenteBuro    FuenteBuro    @default(SIN_BURO)
+  duracionMs    Int
+  fecha         DateTime      @default(now())
+
+  @@index([documento])
+  @@index([documentoHash])
+  @@index([banda])
+}
+
+model BonoEducacion {
+  documento     String   @id
+  documentoHash String   @unique
+  puntos        Int      @default(0)
   actualizadoEn DateTime @updatedAt
 }
 
-// Auditoría append-only: nunca se actualiza ni se borra
-model Auditoria {
-  id       Int      @id @default(autoincrement())
-  accion   String
-  entidad  String
-  entidadId String
-  detalle  Json?
-  fecha    DateTime @default(now())
+model ModeloActivacion {
+  id            Int           @id @default(autoincrement())
+  modeloVersion String
+  modelo        ModeloScoring @relation(fields: [modeloVersion], references: [version])
+  accion        String
+  anteriorVersion String?
+  fecha         DateTime      @default(now())
+
+  @@index([fecha])
 }
 
-// Eventos recibidos (idempotencia + evidencia de consumo)
 model EventoRecibido {
-  id       String   @id // id del evento (uuid)
-  tipo     String
-  origen   String
-  datos    Json
-  canal    String   // kafka | http
-  fecha    DateTime @default(now())
+  id     String   @id
+  tipo   String
+  origen String
+  datos  Json
+  canal  String
+  fecha  DateTime @default(now())
 }
