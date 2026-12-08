@@ -1,92 +1,78 @@
-# Contrato — Servicio M6 (`ms-modulo6`)
+# Contrato — Identidad, Fraude y Educación (`ms-modulo6`)
 
-> Dueño del contrato: **Axl** · Dueño back: **Elias** · Dueño front: **Axl**
-> Estado: `BORRADOR` → `CONGELADO (hh:mm)` · Cambios solo acordados con Axl (y se anotan abajo).
+> Dueño del contrato: **Axl** · Dueño back: **Elias** · Dueño front: **Axl** (`app/modulo6`)
+> Estado: `CONGELADO` (alineado a `main` · MVP 3). Cambios solo acordados con Axl.
 
 | Dato | Valor |
 |---|---|
-| MVP | 4 (ponderación: completar con el kata) |
-| Puerto | 3006 · Gateway `/api/m6/*` |
-| Base de datos | `db_modulo6` (Postgres 16 / TimescaleDB / …) |
+| MVP | **MVP 3** (80% — Incisos VII y VIII + Contexto c: data residency biométrico local) |
+| Puerto | `3006` · Gateway `/api/m6/*` |
+| Base de datos | `db_modulo6` (PostgreSQL 16 · Biometría 100% local en el país) |
 | Swagger | http://localhost:3006/docs |
 
-## 1. Entidades
+## 1. Entidades (Prisma)
 
-| Campo | Tipo | Obligatorio | Regla |
+- `IdentidadRobada`: `id`, `documentoHash` (SHA-256), `plantillaBiometrica` (vector simulado cifrado **AES-256-GCM**), `fuente`, `reportadaEn`.
+- `VerificacionFraude`: `id`, `solicitudId`, `documentoHash`, `similitudMax`, `coincidencias` (JSON), `reglasActivadas` (JSON), `riesgo` (`BAJO` \| `MEDIO` \| `ALTO`), `duracionMs`, `fecha`.
+- `Curso`: `id`, `titulo`, `modulos`, `puntos`, `bonoScore`, `bonoTasaPct`, `activo`.
+- `ProgresoCurso`: `id`, `documento`, `cursoId`, `avancePct`, `completadoEn?`, `puntos`.
+- `PerfilGamificado`: `documento`, `puntosTotales`, `nivel` (`BRONCE` \| `PLATA` \| `ORO`), `insignias` (JSON).
+
+## 2. Endpoints (cabeceras `x-rol` y `x-usuario`)
+
+| Método | Ruta | Roles permitidos | Descripción |
 |---|---|---|---|
-| id | int (autoincrement) | sí | — |
-| codigo | string | sí | único |
-| estado | enum | sí | PENDIENTE \| EN_PROCESO \| COMPLETADO \| RECHAZADO |
-| activo | boolean | sí | baja lógica (`false`), nunca DELETE físico |
-| creadoEn | ISO 8601 | sí | — |
-
-## 2. Endpoints
-
-| Método | Ruta | Body / Query | Respuesta | Errores |
-|---|---|---|---|---|
-| GET | `/registros` | `?estado=&q=&limit=` (todos opcionales) | `Registro[]` | 400 query inválida |
-| GET | `/registros/:id` | — | `Registro` | 404 |
-| POST | `/registros` | `CrearRegistro` | 201 `Registro` | 400 validación · 409 código duplicado |
-| PATCH | `/registros/:id/estado` | `{ "estado": "EN_PROCESO" }` | `Registro` | 400 transición no permitida |
-| DELETE | `/registros/:id` | — | `Registro` (activo=false) | 404 |
-| GET | `/health` | — | `Health` | — |
-| GET | `/stats` | — | `Stats` (**shape exacto, §5**) | — |
-| POST | `/eventos` | `Evento` (Plan B) | 202 `{ duplicado }` | 400 |
-| GET | `/eventos` | — | `EventoRecibido[]` | — |
+| POST | `/fraude/verificar` | interno, `ADMIN` | Verifica una solicitud (también por evento) |
+| GET | `/fraude/verificaciones` | `ANALISTA`, `ADMIN` | Lista (`?riesgo=`) |
+| GET | `/fraude/verificaciones/:solicitudId` | `ANALISTA` | Detalle con coincidencias y reglas activadas |
+| POST | `/fraude/identidades-robadas` | `ANALISTA`, `ADMIN` | Reporta identidad robada |
+| GET | `/cursos` | `SOLICITANTE`, `ADMIN` | Catálogo de cursos gamificados |
+| POST | `/cursos/:id/progreso` | `SOLICITANTE` | Avanza un módulo; al 100% publica bonificaciones |
+| GET | `/perfil` | `SOLICITANTE` | Puntos, nivel, insignias y bonificaciones del `x-usuario` |
+| GET | `/ranking` | `SOLICITANTE`, `ADMIN` | Ranking de puntos (gamificación) |
+| GET | `/health` · `/stats` · `POST /eventos` · `GET /eventos` | — | Plantilla base |
 
 ## 3. Reglas de negocio (SIEMPRE en el backend)
 
-- **RN-6.1**: … (mensaje de error exacto que verá el usuario en el toast: "…")
-- **RN-6.2**: …
+- **RN-6.1**: Similitud biométrica (coseno sobre vector local) `≥ 0.90` contra `IdentidadRobada` → riesgo `ALTO` (bloquea crédito en M1).
+- **RN-6.2**: Regla de velocidad: `≥ 3` solicitudes del mismo documento/dispositivo en 10 min → `MEDIO` (`ALTO` si además hay coincidencia `≥ 0.75`).
+- **RN-6.3**: Verificación en `< 2 s`; el resultado se publica siempre (incluso `BAJO`).
+- **RN-6.4 (Data Residency)**: La plantilla biométrica **nunca** sale de este servicio ni se envía a APIs extranjeras; eventos y respuestas solo exponen `riesgo`, `similitudMax` y `reglas`.
+- **RN-6.5**: Un curso solo se completa una vez por persona; al 100% suma puntos, actualiza nivel e insignias y publica bonificaciones (tope acumulado de bono de tasa: **3 puntos porcentuales**).
 
 ## 4. Eventos
 
-Sobre común (Kafka y Plan B HTTP usan el MISMO JSON):
+- **Consume:** `creditos.solicitud.recibida` → verifica fraude.
+- **Publica:**
+  - `fraude.verificacion.completada` (`{ solicitudId, riesgo, similitudMax, reglas }`) → M1.
+  - `educacion.curso.completado` (`{ documento, cursoId, bonoScore }`) → M2.
+  - `educacion.bonificacion.otorgada` (`{ documento, bonoTasaPct }`) → M1.
+- **Plan B (`EVENT_SUBSCRIBERS`):** `http://localhost:3001,http://localhost:3002`.
 
-```json
-{ "id": "uuid", "tipo": "modulo6.entidad.accion", "origen": "modulo6", "fecha": "2026-12-08T14:05:00.000Z", "datos": { } }
-```
-
-| Publica (topic) | Cuándo | `datos` |
-|---|---|---|
-| `modulo6.registro.creado` | POST ok | `{ id, codigo, estado, monto }` |
-
-| Consume (topic) | Reacción |
-|---|---|
-| `modulo3.registro.creado`, `modulo3.registro.estado-cambiado` | … |
-
-## 5. `GET /stats` — SHAPE EXACTO (lección 1: no renombrar claves)
+## 5. `GET /stats` — SHAPE EXACTO
 
 ```json
 {
-  "servicio": "Nombre real",
+  "servicio": "Identidad, Fraude y Educación",
   "modulo": "modulo6",
-  "total": 12,
-  "activos": 11,
-  "porEstado": [ { "nombre": "PENDIENTE", "cantidad": 3 }, { "nombre": "COMPLETADO", "cantidad": 5 } ],
-  "montoTotal": 5230.5,
-  "eventosRecibidos": 4,
-  "ultimaActualizacion": "2026-12-08T14:05:00.000Z"
+  "total": 24,
+  "activos": 24,
+  "porEstado": [
+    { "nombre": "BAJO", "cantidad": 18 },
+    { "nombre": "MEDIO", "cantidad": 4 },
+    { "nombre": "ALTO", "cantidad": 2 }
+  ],
+  "montoTotal": 2,
+  "eventosRecibidos": 20,
+  "ultimaActualizacion": "2026-12-08T18:50:00.000Z",
+  "fraudesDetectados": 2,
+  "tasaFraudePct": 8.3,
+  "cursosCompletados": 14,
+  "usuariosActivos": 10,
+  "porNivel": [
+    { "nombre": "BRONCE", "cantidad": 4 },
+    { "nombre": "PLATA", "cantidad": 4 },
+    { "nombre": "ORO", "cantidad": 2 }
+  ]
 }
 ```
-
-- Los pares SIEMPRE son `{ "nombre", "cantidad" }` (nunca `modo`, `tipo`, `label`).
-- Campos extra se agregan al final y se reflejan en `apps/web/lib/types.ts` (`StatsM6`).
-
-## 6. Ejemplos JSON
-
-```json
-// POST /registros
-{ "codigo": "M6-0100", "nombre": "Solicitud de ejemplo", "monto": 250.5 }
-```
-
-```json
-// 400 de regla (formato NestJS, el front muestra "message" en un toast)
-{ "statusCode": 400, "message": "Transición no permitida: PENDIENTE → COMPLETADO", "error": "Bad Request" }
-```
-
-## 7. Registro de cambios
-
-| Hora | Cambio | Acordado por |
-|---|---|---|
-| | | |

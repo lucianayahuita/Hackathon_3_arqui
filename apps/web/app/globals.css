@@ -48,73 +48,74 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Identidad visual NeoLend Financial Corp. — FinTech institucional (Alabastro + Navy + Esmeralda) */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --background: oklch(0.985 0.004 247);
+  --foreground: oklch(0.16 0.024 255);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.16 0.024 255);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.51 0.2 268);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.55 0.2 268);
-  --chart-2: oklch(0.7 0.13 182);
-  --chart-3: oklch(0.77 0.16 70);
-  --chart-4: oklch(0.64 0.2 15);
-  --chart-5: oklch(0.6 0.2 305);
+  --popover-foreground: oklch(0.16 0.024 255);
+  --primary: oklch(0.47 0.13 166);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.955 0.008 247);
+  --secondary-foreground: oklch(0.2 0.025 255);
+  --muted: oklch(0.955 0.008 247);
+  --muted-foreground: oklch(0.46 0.024 255);
+  --accent: oklch(0.945 0.018 166);
+  --accent-foreground: oklch(0.24 0.06 166);
+  --destructive: oklch(0.577 0.22 25);
+  --border: oklch(0.9 0.01 247);
+  --input: oklch(0.9 0.01 247);
+  --ring: oklch(0.47 0.13 166);
+  --chart-1: oklch(0.52 0.14 166);
+  --chart-2: oklch(0.52 0.15 245);
+  --chart-3: oklch(0.72 0.15 78);
+  --chart-4: oklch(0.6 0.19 24);
+  --chart-5: oklch(0.55 0.13 285);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.51 0.2 268);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: oklch(0.165 0.025 255);
+  --sidebar-foreground: oklch(0.91 0.01 247);
+  --sidebar-primary: oklch(0.55 0.14 166);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.23 0.028 255);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(0.25 0.025 255);
+  --sidebar-ring: oklch(0.55 0.14 166);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.68 0.16 268);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.55 0.2 268);
-  --chart-2: oklch(0.7 0.13 182);
-  --chart-3: oklch(0.77 0.16 70);
-  --chart-4: oklch(0.64 0.2 15);
-  --chart-5: oklch(0.6 0.2 305);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --background: oklch(0.145 0.02 255);
+  --foreground: oklch(0.97 0.005 247);
+  --card: oklch(0.195 0.022 255);
+  --card-foreground: oklch(0.97 0.005 247);
+  --popover: oklch(0.195 0.022 255);
+  --popover-foreground: oklch(0.97 0.005 247);
+  --primary: oklch(0.62 0.15 166);
+  --primary-foreground: oklch(0.14 0.02 255);
+  --secondary: oklch(0.25 0.022 255);
+  --secondary-foreground: oklch(0.97 0.005 247);
+  --muted: oklch(0.25 0.022 255);
+  --muted-foreground: oklch(0.72 0.015 247);
+  --accent: oklch(0.26 0.04 166);
+  --accent-foreground: oklch(0.95 0.02 166);
+  --destructive: oklch(0.66 0.19 24);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.62 0.15 166);
+  --chart-1: oklch(0.62 0.15 166);
+  --chart-2: oklch(0.65 0.15 245);
+  --chart-3: oklch(0.76 0.15 78);
+  --chart-4: oklch(0.66 0.19 24);
+  --chart-5: oklch(0.66 0.14 285);
+  --sidebar: oklch(0.125 0.02 255);
+  --sidebar-foreground: oklch(0.92 0.01 247);
+  --sidebar-primary: oklch(0.62 0.15 166);
+  --sidebar-primary-foreground: oklch(0.14 0.02 255);
+  --sidebar-accent: oklch(0.21 0.024 255);
+  --sidebar-accent-foreground: oklch(0.98 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar-ring: oklch(0.62 0.15 166);
 }
 
 @layer base {
@@ -127,7 +128,12 @@
   html {
     @apply font-sans;
   }
+  ::selection {
+    background-color: color-mix(in oklab, var(--primary) 22%, transparent);
+    color: var(--foreground);
+  }
 }
+
 /* Impresión: solo el documento imprimible (PrintableDocument) */
 @media print {
   body * { visibility: hidden; }

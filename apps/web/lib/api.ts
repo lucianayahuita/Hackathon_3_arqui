@@ -1,9 +1,11 @@
 /**
- * Cliente HTTP hacia el gateway (/api/mN/*). Muestra toast de error con el
- * mensaje del backend (las reglas de negocio se explican desde el back).
+ * Cliente HTTP hacia el gateway (/api/mN/*). Envía cabeceras x-rol y x-usuario
+ * del rol activo en localStorage y muestra toast con el mensaje del backend.
+ * Dueño: Axl.
  */
 import { toast } from "sonner";
 import type { ModKey } from "./modules";
+import { ROLES } from "./rol";
 
 export * from "./types";
 
@@ -15,13 +17,28 @@ export class ApiError extends Error {
 
 type Opciones = { silencioso?: boolean };
 
+function headersRol(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  const id = localStorage.getItem("hack.rol");
+  if (!id) return {};
+  const rol = ROLES.find((r) => r.id === id);
+  return {
+    "x-rol": id.toUpperCase(),
+    "x-usuario": rol?.usuario ?? id,
+  };
+}
+
 async function request<T>(mod: ModKey, path: string, init: RequestInit = {}, op: Opciones = {}): Promise<T> {
   const url = `/api/${mod}${path.startsWith("/") ? path : `/${path}`}`;
   let res: Response;
   try {
     res = await fetch(url, {
       ...init,
-      headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
+      headers: {
+        "Content-Type": "application/json",
+        ...headersRol(),
+        ...(init.headers ?? {}),
+      },
       cache: "no-store",
     });
   } catch {
