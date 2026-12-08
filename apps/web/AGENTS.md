@@ -1,45 +1,61 @@
-# AGENTS.md — apps/web (Front + API Gateway)
+# AGENTS.md — apps/web (Front + API Gateway) · NeoLend
 
 > Lee también el `AGENTS.md` de la raíz. Front **solo Luciana y Axl**.
 
-## Dueños por archivo
+## Dueños por archivo / pantalla
 
 | Archivo / pantalla | Dueño |
 |---|---|
-| Setup (package.json, `components.json`, `components/ui/*` shadcn — **no tocar**) | Axl |
-| `next.config.ts` (gateway), `app/layout.tsx`, `app/globals.css` (paleta/tema), favicon, `components/layout/app-shell.tsx` | Axl |
-| `lib/modules.ts` (nombre del sistema, títulos, iconos), `lib/types.ts`, `lib/mocks.ts` | Axl (Luciana propone cambios) |
-| `lib/api.ts`, `lib/use-api.ts` | Axl |
+| Setup (`package.json`, `components.json`, `components/ui/*` shadcn — **no tocar**) | Axl |
+| `next.config.ts` (gateway), `app/layout.tsx`, `app/globals.css` (paleta financiera), favicon, `components/layout/app-shell.tsx` | Axl |
+| `lib/modules.ts` (NeoLend, títulos, iconos), `lib/types.ts`, `lib/mocks.ts`, `lib/api.ts`, `lib/use-api.ts` | Axl (Luciana propone cambios) |
 | `app/page.tsx` — **Panel de analítica** (inicio) | **Luciana** |
-| `app/ingresar/page.tsx` — ingreso por rol, `lib/rol.ts` | **Luciana** |
-| `app/modulo2`, `app/modulo3`, `app/modulo5` | **Luciana** |
-| `app/modulo1`, `app/modulo4`, `app/modulo6` | **Axl** |
-| `components/shared/*`, `components/widgets/*` | Compartidos: se avisa antes de cambiar una firma |
+| `app/ingresar/page.tsx` — ingreso por rol, `lib/rol.ts` (7 roles) | **Luciana** |
+| `app/modulo2` — **Scoring**: detalle SHAP, estado del circuit breaker del buró, modelos azul/verde | **Luciana** |
+| `app/modulo3` — **Desembolsos**: lista por canal, estado, reintentos | **Luciana** |
+| `app/modulo5` — **Portal de Inversionistas**: TIR, morosidad por segmento, flujo proyectado, exposición | **Luciana** |
+| `app/modulo1/auditoria` — **Auditoría regulatoria** (MVP 4): traza por crédito + verificación de firma | **Luciana** |
+| `app/modulo1` — **Créditos**: asistente de solicitud (< 3 min), mis créditos, bandeja de revisión manual | **Axl** |
+| `app/modulo4` — **Cobranza**: cartera en mora, gestiones, acuerdos, reestructuración | **Axl** |
+| `app/modulo6` — **Fraude y Educación**: alertas de fraude, cursos gamificados, bonificaciones | **Axl** |
+| `components/shared/*`, `components/widgets/*` | Compartidos: avisar antes de cambiar una firma |
+
+## Roles y pantallas visibles (`lib/rol.ts`)
+
+| Rol | Rutas |
+|---|---|
+| `SOLICITANTE` | `/modulo1` (solicitar, mis créditos), `/modulo6` (cursos) |
+| `ANALISTA` | `/`, `/modulo1`, `/modulo2`, `/modulo3`, `/modulo6` |
+| `COBRANZA` | `/`, `/modulo4` |
+| `INVERSIONISTA` | `/modulo5` |
+| `SUPERINTENDENCIA` | `/`, `/modulo1/auditoria`, `/modulo2` (lectura), `/modulo5` |
+| `COMERCIO` | `/modulo1` (solicitud en punto de venta) |
+| `ADMIN` | todas |
+
+Al entrar, cada rol va a su primera ruta permitida. `api.ts` envía `x-rol` y `x-usuario` en cada llamada; el backend responde 403 si no corresponde (el toast muestra el mensaje).
 
 ## Patrones (obligatorios)
-- **Datos:** `const { data, loading, isMock, reload } = useApi<T>("m2", "/ruta", MOCKS.m2.x)`. Mientras `loading` → `<TableSkeleton/>` / `<Skeleton/>` (nunca mostrar el mock de pasada). Si `isMock` → `<DataSourceBadge isMock />` + `Alert` de servicio sin conexión.
-- **Mutaciones:** `await api.post("m2", "/ruta", body)` dentro de `try/catch`; el toast de error lo pone `api.ts` con el `message` del backend; tú pones `toast.success`.
+- **Datos:** `const { data, loading, isMock, reload } = useApi<T>("m2", "/ruta", MOCKS.m2.x)`. Mientras `loading` → `<TableSkeleton/>` / `<Skeleton/>` (nunca el mock de pasada). Si `isMock` → `<DataSourceBadge isMock />` + `Alert` de servicio sin conexión.
+- **Mutaciones:** `await api.post("m1", "/solicitudes", body)` en `try/catch`; el toast de error lo pone `api.ts`; tú pones `toast.success`.
 - **Vacío:** `<EmptyState titulo descripcion />`.
-- **Regla visible:** el front **muestra** la regla (Alert, botón `disabled` con `title` explicando), pero la **valida el backend**.
-- **Widgets** (`@/components/widgets`): `KpiCard`, `BarChartCard`, `DonutChartCard`, `ProgressKpi`, `EstadoBadge`, `DataSourceBadge`, `ModoChip`, `ServiceHealthCard`. Si creas un chip/badge reutilizable, **va aquí** (no dentro de tu página).
+- **Regla visible:** el front **muestra** la regla (ej. "Montos > USD 500 pasan a revisión manual", botón "Aprobar" deshabilitado si no eres analista), pero la **valida el backend**.
+- **Tiempo real:** el portal de inversionistas y la bandeja del analista hacen `reload()` cada 5 s (`setInterval`), sin dependencias nuevas.
+- **Widgets** (`@/components/widgets`): `KpiCard`, `BarChartCard`, `DonutChartCard`, `ProgressKpi`, `EstadoBadge`, `DataSourceBadge`, `ModoChip`, `ServiceHealthCard`. Nuevos reutilizables (ej. `ScoreGauge`, `ShapBars`, `CircuitBreakerBadge`, `FirmaBadge`) **van aquí**.
 - **Formularios:** react-hook-form + zod (ver `components/shared/modulo-base.tsx`).
 - **shadcn aquí es base-ui:** para componer usa la prop `render`, no `asChild`.
-- **Roles:** `useRol()`, `puedeVer(rol, href)`. El sidebar ya filtra; la pantalla `/ingresar` se dibuja `fixed inset-0 z-50` encima del layout.
-- **Gateway:** el navegador nunca llama a `localhost:300X`; siempre `/api/mX/...`.
-
-## Cómo arrancar una pantalla real
-1. Copia lo que necesites de `components/shared/modulo-base.tsx` a `app/moduloX/page.tsx` (o componentes en `app/moduloX/_components/`).
-2. Pide a Axl los tipos en `lib/types.ts` y el mock en `lib/mocks.ts` (o propón el diff).
-3. Funciona primero con mock → luego con el servicio real → verifica `npm run build`.
+- **Gateway:** el navegador nunca llama a `localhost:300N`; siempre `/api/mN/...`.
+- **Moneda:** montos en USD (`Intl.NumberFormat("es-BO", { style: "currency", currency: "USD" })`).
 
 ## Tareas — Luciana
-- [ ] Panel de analítica: KPIs y gráficos con los `/stats` reales del kata (ajustar al shape real).
-- [ ] Ingreso por rol: roles reales del kata en `lib/rol.ts` + imagen `public/ingreso.jpg`.
-- [ ] Pantallas M2, M3, M5 conectadas (toasts, vacío, regla visible).
-- [ ] Capturas para el informe.
+- [ ] `lib/rol.ts` con los 7 roles, usuarios demo y rutas; ingreso por rol con imagen `public/ingreso.jpg`.
+- [ ] Panel de analítica: solicitudes del día, % aprobación automática, tiempo medio de decisión, monto desembolsado, morosidad, estado del buró, servicios en línea.
+- [ ] Scoring (M2): score + banda, barras SHAP por variable, estado del circuit breaker, ranuras azul/verde.
+- [ ] Desembolsos (M3), Portal de Inversionistas (M5), Auditoría regulatoria (`/modulo1/auditoria`).
+- [ ] Capturas de evidencia de cada MVP para el informe.
 
 ## Tareas — Axl
-- [ ] Nombre del sistema, módulos e iconos en `lib/modules.ts`; paleta en `globals.css`; favicon.
-- [ ] Tipos + mocks de todos los servicios alineados al contrato (y luego a la respuesta real).
-- [ ] Pantallas M1, M4, M6.
+- [ ] `modules.ts` (NeoLend, iconos), paleta en `globals.css`, favicon; tipos + mocks alineados a los contratos (y luego a la respuesta real).
+- [ ] `api.ts`: cabeceras `x-rol` / `x-usuario`.
+- [ ] Créditos (M1): asistente de solicitud (documento → monto/plazo → resultado en vivo), mis créditos, bandeja de revisión manual con evidencia.
+- [ ] Cobranza (M4), Fraude y Educación (M6).
 - [ ] Merge de PRs + `npm run build` en `main` tras cada merge.

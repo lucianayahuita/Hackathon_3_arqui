@@ -1,57 +1,62 @@
-# AGENTS.md — ms-modulo3 · Servicio M3
+# AGENTS.md — ms-modulo3 · Servicio de Desembolsos
 
 > Lee también el `AGENTS.md` de la raíz. **Contrato:** `contracts/modulo3.md` (manda sobre este archivo).
 
 | Dato | Valor |
 |---|---|
-| Nombre real | Servicio M3 *(se renombra al llegar el kata)* |
+| Nombre real | **Servicio de Desembolsos** (multicanal) |
 | Dueño back | **Elias** (único que edita esta carpeta) |
-| Dueño front | Luciana (`apps/web/app/modulo3`) |
-| MVP / Sprint | MVP 2 · Sprint 2 |
+| Dueño front | Luciana (`app/modulo3`) |
+| MVP / Sprint | **MVP 2** · se construye desde el Sprint 1 |
 | Puerto | **3003** · Swagger http://localhost:3003/docs |
-| BD | Postgres `db_modulo3` en localhost:5433 (Database per Service) |
-| Hito (merge a main) | **T+85 (MVP 2)** |
+| BD | Postgres `db_modulo3` |
+| Hito | PR **19:30** (base) · integrado en **MVP 2 (20:10)** |
 
 ## Qué hace
-Por definir con el kata. Hoy: CRUD de `Registro` (entidad de ejemplo) con regla de transición de estados, baja lógica, auditoría append-only y eventos.
+Al recibir un crédito aprobado, entrega el dinero por el canal elegido: **billetera digital**, **cuenta bancaria** o **red de corresponsales** (retiro en efectivo con código). Los proveedores se simulan con adaptadores (latencia y tasa de fallo configurables), con **reintentos, canal alterno e idempotencia**.
 
-## Modelo propuesto
-`prisma/schema.prisma`: reemplazar `Registro` por la entidad real. **No tocar** `Auditoria` ni `EventoRecibido` (los usa la plantilla).
+## Modelo propuesto (Prisma)
+- `Desembolso`: `id`, `creditoId` (**único** → idempotencia), `beneficiario`, `monto`, `canal` (`BILLETERA` | `CUENTA` | `CORRESPONSAL`), `destino` (cifrado: número de billetera/cuenta), `estado` (`PENDIENTE` | `EN_PROCESO` | `COMPLETADO` | `FALLIDO`), `codigoRetiro?` (corresponsal), `referenciaProveedor?`, `creadoEn`, `completadoEn?`.
+- `IntentoDesembolso`: `id`, `desembolsoId`, `canal`, `resultado` (`OK` | `ERROR`), `detalle`, `duracionMs`, `fecha`.
+- `CanalConfig` (seed): `canal`, `habilitado`, `tasaFalloPct`, `latenciaMs`, `comision`.
 
 ## Endpoints propuestos
-Ver contrato §2. Mantener siempre: `GET /health`, `GET /stats` (**shape exacto del contrato §5**), `POST /eventos`, `GET /eventos`.
+| Método | Ruta | Rol | Descripción |
+|---|---|---|---|
+| GET | `/desembolsos` | ANALISTA, ADMIN | Lista (query: `estado`, `canal`) |
+| GET | `/desembolsos/:id` | ANALISTA, ADMIN | Detalle + intentos |
+| POST | `/desembolsos` | ADMIN | Disparo manual (normalmente llega por evento) |
+| POST | `/desembolsos/:id/reintentar` | ANALISTA, ADMIN | Reintenta un `FALLIDO` (opcionalmente con otro canal) |
+| GET | `/canales` | todos los internos | Estado de cada canal |
+| PATCH | `/canales/:canal` | ADMIN | Habilitar/deshabilitar o cambiar tasa de fallo (demo) |
+| GET | `/health` · `/stats` · `POST /eventos` · `GET /eventos` | — | De la plantilla |
 
-## Regla de negocio
-Ver contrato §3. Va en el *service* y lanza `BadRequestException('mensaje claro')` (el front lo muestra en un toast).
+## Reglas de negocio
+- **RN-3.1** Solo se desembolsan créditos que llegan por `creditos.credito.aprobado`; un crédito **no** se desembolsa dos veces (409 / evento ignorado).
+- **RN-3.2** Hasta **3 intentos** con espera creciente; si el canal falla, se intenta un canal alterno habilitado (billetera → cuenta → corresponsal).
+- **RN-3.3** Corresponsal: genera `codigoRetiro` de 8 dígitos con vigencia de 72 h.
+- **RN-3.4** Canal deshabilitado → no se usa (400 si se pide explícitamente).
+- **RN-3.5** El destino se guarda cifrado (AES-256-GCM).
 
 ## Eventos
-- **Publica:** `modulo3.registro.creado`, `modulo3.registro.estado-cambiado`
-- **Consume:** — → lógica en `EventosService.manejar()`
-- **Plan B HTTP (EVENT_SUBSCRIBERS):** M5 (3005), M6 (3006)
+- **Consume:** `creditos.credito.aprobado`.
+- **Publica:** `desembolsos.desembolso.completado` (`datos: {creditoId, monto, canal, fecha, plazoMeses, tasa}`) → M1, M4, M5; `desembolsos.desembolso.fallido` → M1.
+- **Plan B (`EVENT_SUBSCRIBERS`):** `http://localhost:3001,http://localhost:3004,http://localhost:3005`.
+
+## `/stats` (shape base + extras)
+Base (`porEstado` con `{nombre, cantidad}`) + `porCanal` (`[{nombre, cantidad}]`), `montoDesembolsado`, `tasaExitoPct`, `tiempoMedioMs`.
 
 ## Comandos
 ```powershell
-npm ci                 # dependencias (lockfile incluido; NO usar npm install con paquetes nuevos)
-npm run db:setup       # prisma generate + db push + seed realista
-npm run start:dev      # hot reload en :3003
+npm ci; npm run db:setup; npm run start:dev
 ```
-Plan B sin Kafka: en `.env` poner `EVENTS_MODE=http`.
 
 ## Reglas para la IA
-1. Solo edita `services/ms-modulo3/`. Nada de `apps/web`, docker ni contratos.
-2. No instales dependencias nuevas sin confirmación (la única acordada es `kafkajs`).
-3. Respeta el contrato; si hay que cambiarlo, avisa a Axl.
-4. Query params opcionales: `@Query() dto` con `@IsOptional() @Type(() => Number)`. **Nunca** `ParseIntPipe({ optional: true })`.
-5. Baja lógica (`activo=false`), nunca DELETE físico. No leer BD de otro servicio.
-6. Antes de terminar: `npm run build` compila y el servicio arranca; `/stats` respeta el shape.
-7. No commit/push salvo pedido. Español y estilo existente.
+1. Solo edita `services/ms-modulo3/`. 2. Sin dependencias nuevas. 3. Respeta el contrato. 4. Idempotencia por `creditoId`. 5. No commit/push salvo pedido.
 
 ## Checklist
-- [ ] Entidad real en `schema.prisma` + seed realista (8–15 filas)
-- [ ] CRUD + validaciones (class-validator) documentadas en Swagger
-- [ ] Regla de negocio en backend con mensaje claro
-- [ ] Evento publicado/consumido (Kafka) y probado por Plan B (`POST /eventos`)
-- [ ] `GET /stats` con el shape EXACTO del contrato
-- [ ] `npm run smoke` en verde para este servicio
-- [ ] Endpoints, reglas y evidencias (capturas Swagger) enviadas a **Elias** para el informe
-- [ ] PR a `main` antes de T+85 (MVP 2)
+- [ ] Seed: 3 canales + 10 desembolsos históricos realistas
+- [ ] Adaptadores simulados por canal + reintentos + canal alterno
+- [ ] Consumo de `creditos.credito.aprobado` → publica `desembolso.completado` / `fallido`
+- [ ] `/stats` con shape exacto · PR antes de **20:05**
+- [ ] **Fase de ejecución del informe (Elias):** por microservicio M1–M6: endpoints, reglas de negocio, eventos, evidencias Swagger, pruebas (smoke) y capturas de cada MVP → se entrega a Luciana a las 21:00
