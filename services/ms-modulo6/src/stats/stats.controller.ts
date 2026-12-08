@@ -2,10 +2,6 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PrismaService } from '../prisma/prisma.service';
 
-/**
- * GET /stats — el SHAPE es contrato con el front (lib/types.ts → StatsBase).
- * No renombrar claves sin acordarlo con Axl (lección 1: {nombre, cantidad}).
- */
 @ApiTags('stats')
 @Controller('stats')
 export class StatsController {
@@ -14,22 +10,34 @@ export class StatsController {
   @Get()
   @ApiOperation({ summary: 'Métricas agregadas para el Panel de analítica' })
   async stats() {
-    const [total, activos, grupos, suma, eventosRecibidos] = await Promise.all([
-      this.prisma.registro.count(),
-      this.prisma.registro.count({ where: { activo: true } }),
-      this.prisma.registro.groupBy({ by: ['estado'], where: { activo: true }, _count: { _all: true } }),
-      this.prisma.registro.aggregate({ where: { activo: true }, _sum: { monto: true } }),
+    const [total, porRiesgo, eventosRecibidos, cursosCompletados, usuariosActivos, porNivel] = await Promise.all([
+      this.prisma.verificacionFraude.count(),
+      this.prisma.verificacionFraude.groupBy({ by: ['riesgo'], _count: { _all: true } }),
       this.prisma.eventoRecibido.count(),
+      this.prisma.progresoCurso.count({ where: { completadoEn: { not: null } } }),
+      this.prisma.perfilGamificado.count(),
+      this.prisma.perfilGamificado.groupBy({ by: ['nivel'], _count: { _all: true } }),
     ]);
+
+    type Grupo = Record<string, unknown> & { _count: { _all: number } };
+    const cuenta = (lista: Grupo[], clave: string, valor: string) =>
+      lista.find((g) => g[clave] === valor)?._count._all ?? 0;
+    const fraudesDetectados = cuenta(porRiesgo as Grupo[], 'riesgo', 'ALTO');
+
     return {
-      servicio: process.env.SERVICE_NAME,
-      modulo: process.env.MODULE_KEY,
+      servicio: process.env.SERVICE_NAME ?? 'Identidad, Fraude y Educación',
+      modulo: process.env.MODULE_KEY ?? 'modulo6',
       total,
-      activos,
-      porEstado: grupos.map((g) => ({ nombre: g.estado, cantidad: g._count._all })),
-      montoTotal: suma._sum.monto ?? 0,
+      activos: total,
+      porEstado: ['BAJO', 'MEDIO', 'ALTO'].map((r) => ({ nombre: r, cantidad: cuenta(porRiesgo as Grupo[], 'riesgo', r) })),
+      montoTotal: fraudesDetectados,
       eventosRecibidos,
       ultimaActualizacion: new Date().toISOString(),
+      fraudesDetectados,
+      tasaFraudePct: total ? Math.round((fraudesDetectados / total) * 1000) / 10 : 0,
+      cursosCompletados,
+      usuariosActivos,
+      porNivel: ['BRONCE', 'PLATA', 'ORO'].map((n) => ({ nombre: n, cantidad: cuenta(porNivel as Grupo[], 'nivel', n) })),
     };
   }
 }
