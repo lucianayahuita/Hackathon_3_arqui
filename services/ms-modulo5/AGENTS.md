@@ -1,57 +1,64 @@
-# AGENTS.md — ms-modulo5 · Servicio M5
+# AGENTS.md — ms-modulo5 · Portal de Inversionistas
 
 > Lee también el `AGENTS.md` de la raíz. **Contrato:** `contracts/modulo5.md` (manda sobre este archivo).
 
 | Dato | Valor |
 |---|---|
-| Nombre real | Servicio M5 *(se renombra al llegar el kata)* |
-| Dueño back | **Laura** (único que edita esta carpeta) |
-| Dueño front | Luciana (`apps/web/app/modulo5`) |
-| MVP / Sprint | MVP 3 · Sprint 2 |
+| Nombre real | **Portal de Inversionistas** (read model de la cartera) |
+| Dueño back | **Laura** (única que edita esta carpeta) |
+| Dueño front | Luciana (`app/modulo5`) |
+| MVP / Sprint | **MVP 3** · Sprint 2 |
 | Puerto | **3005** · Swagger http://localhost:3005/docs |
-| BD | Postgres `db_modulo5` en localhost:5433 (Database per Service) |
-| Hito (merge a main) | **T+95 (MVP 3)** |
+| BD | Postgres `db_modulo5` |
+| Hito | PR **20:35 (MVP 3)** |
 
 ## Qué hace
-Por definir con el kata. Hoy: CRUD de `Registro` (entidad de ejemplo) con regla de transición de estados, baja lógica, auditoría append-only y eventos.
+Ofrece a los **~50 fondos inversionistas** métricas **en tiempo real** de la cartera que fondean: **TIR**, **morosidad por segmento**, **flujo de caja proyectado** y **exposición al riesgo**. Es el **lado de lectura (CQRS)**: construye sus datos **solo a partir de eventos** de Créditos, Desembolsos y Cobranza; nunca consulta otras BD.
 
-## Modelo propuesto
-`prisma/schema.prisma`: reemplazar `Registro` por la entidad real. **No tocar** `Auditoria` ni `EventoRecibido` (los usa la plantilla).
+## Modelo propuesto (Prisma)
+- `Fondo`: `id`, `nombre`, `capitalComprometido`, `capitalColocado`, `limiteExposicionPct` (por banda), `activo`.
+- `PosicionCredito`: `creditoId` (único), `fondoId`, `monto`, `tasa`, `plazoMeses`, `banda`, `estado` (`APROBADO` | `DESEMBOLSADO` | `EN_MORA` | `CANCELADO`), `saldo`, `pagado`, `diasMora`, `fechaDesembolso?`.
+- `MetricaSnapshot`: `id`, `fondoId`, `tir`, `moraPct`, `flujoProyectado` (JSON por mes), `exposicion` (JSON por banda), `fecha`.
 
 ## Endpoints propuestos
-Ver contrato §2. Mantener siempre: `GET /health`, `GET /stats` (**shape exacto del contrato §5**), `POST /eventos`, `GET /eventos`.
+| Método | Ruta | Rol | Descripción |
+|---|---|---|---|
+| GET | `/fondos` | ADMIN, SUPERINTENDENCIA | Todos los fondos |
+| GET | `/fondos/mio` | **INVERSIONISTA** | Fondo del `x-usuario` |
+| GET | `/fondos/:id/metricas` | INVERSIONISTA (solo el suyo), SUPERINTENDENCIA, ADMIN | TIR, morosidad por segmento, exposición |
+| GET | `/fondos/:id/flujo` | ídem | Flujo de caja proyectado a 12 meses |
+| GET | `/fondos/:id/creditos` | ídem | Posiciones (query: `banda`, `estado`) |
+| GET | `/fondos/:id/historico` | ídem | Snapshots para gráfico de evolución |
+| GET | `/health` · `/stats` · `POST /eventos` · `GET /eventos` | — | De la plantilla |
 
-## Regla de negocio
-Ver contrato §3. Va en el *service* y lanza `BadRequestException('mensaje claro')` (el front lo muestra en un toast).
+## Reglas de negocio
+- **RN-5.1** Asignación de crédito aprobado a fondo: el de mayor capital disponible que no supere su **límite de exposición** para esa banda.
+- **RN-5.2** **TIR**: tasa que iguala a 0 el VAN de los flujos (desembolsos negativos, cuotas cobradas + proyectadas positivas); cálculo con Newton-Raphson/bisección.
+- **RN-5.3** Morosidad por segmento = saldo en mora / saldo total, por banda A/B/C/D.
+- **RN-5.4** Flujo proyectado = cuotas pendientes por mes × (1 − probabilidad de default de la banda).
+- **RN-5.5** Un `INVERSIONISTA` solo ve su fondo → 403 "Solo puedes consultar tu propio fondo".
+- **RN-5.6** Cada evento consumido recalcula y guarda un `MetricaSnapshot` (tiempo real; el front refresca cada 5 s).
 
 ## Eventos
-- **Publica:** —
-- **Consume:** `modulo3.registro.creado`, `modulo3.registro.estado-cambiado` → lógica en `EventosService.manejar()`
-- **Plan B HTTP (EVENT_SUBSCRIBERS):** —
+- **Consume:** `creditos.credito.aprobado`, `desembolsos.desembolso.completado`, `cobranza.pago.registrado`, `cobranza.cuota.vencida`, `cobranza.credito.reestructurado`.
+- **Publica:** — (solo lectura).
+- **Plan B:** recibe por `POST /eventos` desde M1, M3 y M4.
+
+## `/stats` (shape base + extras)
+Base (`porEstado` con `{nombre, cantidad}`) + `tirPromedio`, `moraPct`, `capitalColocado`, `exposicionPorBanda` (`[{nombre, cantidad}]`), `fondos`.
 
 ## Comandos
 ```powershell
-npm ci                 # dependencias (lockfile incluido; NO usar npm install con paquetes nuevos)
-npm run db:setup       # prisma generate + db push + seed realista
-npm run start:dev      # hot reload en :3005
+npm ci; npm run db:setup; npm run start:dev
 ```
-Plan B sin Kafka: en `.env` poner `EVENTS_MODE=http`.
 
 ## Reglas para la IA
-1. Solo edita `services/ms-modulo5/`. Nada de `apps/web`, docker ni contratos.
-2. No instales dependencias nuevas sin confirmación (la única acordada es `kafkajs`).
-3. Respeta el contrato; si hay que cambiarlo, avisa a Axl.
-4. Query params opcionales: `@Query() dto` con `@IsOptional() @Type(() => Number)`. **Nunca** `ParseIntPipe({ optional: true })`.
-5. Baja lógica (`activo=false`), nunca DELETE físico. No leer BD de otro servicio.
-6. Antes de terminar: `npm run build` compila y el servicio arranca; `/stats` respeta el shape.
-7. No commit/push salvo pedido. Español y estilo existente.
+1. Solo edita `services/ms-modulo5/`. 2. Sin dependencias nuevas (TIR implementada a mano). 3. **Nunca** leer BD de otro servicio: todo llega por eventos. 4. Respeta el contrato. 5. No commit/push salvo pedido.
 
 ## Checklist
-- [ ] Entidad real en `schema.prisma` + seed realista (8–15 filas)
-- [ ] CRUD + validaciones (class-validator) documentadas en Swagger
-- [ ] Regla de negocio en backend con mensaje claro
-- [ ] Evento publicado/consumido (Kafka) y probado por Plan B (`POST /eventos`)
-- [ ] `GET /stats` con el shape EXACTO del contrato
-- [ ] `npm run smoke` en verde para este servicio
-- [ ] Endpoints, reglas y evidencias (capturas Swagger) enviadas a **Elias** para el informe
-- [ ] PR a `main` antes de T+95 (MVP 3)
+- [ ] Seed: 5 fondos (ej. "Fondo Andino I", "Pacífico Impacto") + 30 posiciones históricas con pagos y moras
+- [ ] Consumo de eventos → posiciones + snapshot
+- [ ] TIR, morosidad por segmento, flujo proyectado, exposición
+- [ ] Guard: inversionista solo su fondo
+- [ ] `/stats` con shape exacto · PR **20:35**
+- [ ] Endpoints, fórmulas y capturas → **Elias** (fase de ejecución)

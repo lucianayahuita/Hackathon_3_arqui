@@ -1,57 +1,72 @@
-# AGENTS.md — ms-modulo2 · Servicio M2
+# AGENTS.md — ms-modulo2 · Motor de Scoring
 
 > Lee también el `AGENTS.md` de la raíz. **Contrato:** `contracts/modulo2.md` (manda sobre este archivo).
 
 | Dato | Valor |
 |---|---|
-| Nombre real | Servicio M2 *(se renombra al llegar el kata)* |
-| Dueño back | **Laura** (único que edita esta carpeta) |
-| Dueño front | Luciana (`apps/web/app/modulo2`) |
-| MVP / Sprint | MVP 1 · Sprint 1 |
+| Nombre real | **Motor de Scoring** (microservicio independiente, exigido por el kata) |
+| Dueño back | **Laura** (única que edita esta carpeta) |
+| Dueño front | Luciana (`app/modulo2`) |
+| MVP / Sprint | **MVP 1** · Sprint 1 |
 | Puerto | **3002** · Swagger http://localhost:3002/docs |
-| BD | Postgres `db_modulo2` en localhost:5433 (Database per Service) |
-| Hito (merge a main) | **T+55 (MVP 1)** |
+| BD | Postgres `db_modulo2` |
+| Hito | PR **19:30 (MVP 1)** |
 
 ## Qué hace
-Por definir con el kata. Hoy: CRUD de `Registro` (entidad de ejemplo) con regla de transición de estados, baja lógica, auditoría append-only y eventos.
+Calcula un **score crediticio explicable (300–850)** a partir de **fuentes alternativas** (servicios públicos: luz, agua, telefonía; billeteras digitales; e-commerce; recargas móviles) y del **buró de crédito** (SOAP legado simulado). Protege la integración con el buró con **circuit breaker + caché + rate limit** y permite **actualizar el modelo sin downtime (blue/green)**.
 
-## Modelo propuesto
-`prisma/schema.prisma`: reemplazar `Registro` por la entidad real. **No tocar** `Auditoria` ni `EventoRecibido` (los usa la plantilla).
+## Modelo propuesto (Prisma)
+- `ModeloScoring`: `id`, `version` (ej. `v1.0`, `v1.1`), `ranura` (`AZUL` | `VERDE`), `activo` (solo uno `true`), `pesos` (JSON por variable), `intercepto`, `umbral`, `creadoEn`, `activadoEn?`.
+- `PerfilAlternativo` (seed por documento): `documento`, `pagoServiciosPct`, `antiguedadTelefoniaMeses`, `recargasMes`, `transaccionesBilletera`, `comprasEcommerce`, `devolucionesEcommerce`.
+- `CacheBuro`: `documento`, `respuesta` (JSON), `fecha`, `expiraEn` (24 h).
+- `DecisionScore`: `id`, `solicitudId`, `documento`, `score`, `banda`, `shap` (JSON `[{variable, valor, aporte}]`), `entradas` (JSON), `modeloVersion`, `fuenteBuro` (`EN_VIVO` | `CACHE` | `SIN_BURO`), `duracionMs`, `fecha`.
+- `BonoEducacion`: `documento`, `puntos`.
 
 ## Endpoints propuestos
-Ver contrato §2. Mantener siempre: `GET /health`, `GET /stats` (**shape exacto del contrato §5**), `POST /eventos`, `GET /eventos`.
+| Método | Ruta | Rol | Descripción |
+|---|---|---|---|
+| POST | `/scores` | interno/ADMIN | Calcula el score de un documento (también se dispara por evento) |
+| GET | `/scores` · `/scores/:solicitudId` | ANALISTA, SUPERINTENDENCIA | Decisiones con SHAP |
+| GET | `/modelos` | ANALISTA, SUPERINTENDENCIA, ADMIN | Ranuras azul/verde y versión activa |
+| POST | `/modelos` | **ADMIN** | Despliega nueva versión en la ranura **inactiva** |
+| POST | `/modelos/activar` | **ADMIN** | Cambio atómico de ranura (las solicitudes en curso terminan con su versión) |
+| POST | `/modelos/rollback` | **ADMIN** | Vuelve a la ranura anterior |
+| GET | `/buro/estado` | todos los internos | `{ estado: CERRADO|ABIERTO|SEMIABIERTO, fallos, proximoIntento, cacheHits, llamadasPorSegundo }` |
+| POST | `/buro/simulacion` | **ADMIN** | `{ caido: bool, latenciaMs }` para demostrar el circuit breaker |
+| POST | `/simulador/buro` | — | **Buró simulado** SOAP/XML (latencia 8–15 s, fallos aleatorios) |
+| GET | `/sesgo` | SUPERINTENDENCIA | Reporte de sesgo demográfico (simulado; el modelo no usa edad ni género) |
+| GET | `/health` · `/stats` · `POST /eventos` · `GET /eventos` | — | De la plantilla |
 
-## Regla de negocio
-Ver contrato §3. Va en el *service* y lanza `BadRequestException('mensaje claro')` (el front lo muestra en un toast).
+## Reglas de negocio
+- **RN-2.1** Score = logística sobre variables normalizadas con los pesos del **modelo activo**; rango 300–850; bandas A ≥ 750, B ≥ 650, C ≥ 550, D < 550.
+- **RN-2.2** SHAP: aporte de cada variable = `peso × (valor − media)`; se guardan y publican (explicabilidad).
+- **RN-2.3** Circuit breaker propio: timeout **3 s**; 3 fallos seguidos → `ABIERTO` 15 s → `SEMIABIERTO` (1 prueba) → `CERRADO`. Rate limit **10 req/s** (token bucket). Con el circuito abierto: usa `CacheBuro` (24 h) o `SIN_BURO` con penalización de −40 puntos.
+- **RN-2.4** El pipeline nunca supera **60 s** (objetivo < 5 s gracias al breaker).
+- **RN-2.5** Blue/green: solo se activa una ranura con versión válida; activar la ya activa → 400. Cada decisión guarda `modeloVersion`.
+- **RN-2.6** Bono de educación suma hasta +30 puntos.
+- **RN-2.7** No se usan variables demográficas protegidas.
 
 ## Eventos
-- **Publica:** —
-- **Consume:** `modulo1.registro.creado`, `modulo1.registro.estado-cambiado` → lógica en `EventosService.manejar()`
-- **Plan B HTTP (EVENT_SUBSCRIBERS):** —
+- **Consume:** `creditos.solicitud.recibida` → calcula score; `educacion.curso.completado` → acumula bono.
+- **Publica:** `scoring.score.calculado` (`datos: {solicitudId, score, banda, shap, entradas, modeloVersion, fuenteBuro, duracionMs}`) → M1; `scoring.modelo.activado`.
+- **Plan B (`EVENT_SUBSCRIBERS`):** `http://localhost:3001`.
+
+## `/stats` (shape base + extras)
+Base + `scorePromedio`, `porBanda` (`[{nombre, cantidad}]`), `modeloActivo`, `estadoBuro`, `cacheHitPct`, `duracionMediaMs`.
 
 ## Comandos
 ```powershell
-npm ci                 # dependencias (lockfile incluido; NO usar npm install con paquetes nuevos)
-npm run db:setup       # prisma generate + db push + seed realista
-npm run start:dev      # hot reload en :3002
+npm ci; npm run db:setup; npm run start:dev
 ```
-Plan B sin Kafka: en `.env` poner `EVENTS_MODE=http`.
 
 ## Reglas para la IA
-1. Solo edita `services/ms-modulo2/`. Nada de `apps/web`, docker ni contratos.
-2. No instales dependencias nuevas sin confirmación (la única acordada es `kafkajs`).
-3. Respeta el contrato; si hay que cambiarlo, avisa a Axl.
-4. Query params opcionales: `@Query() dto` con `@IsOptional() @Type(() => Number)`. **Nunca** `ParseIntPipe({ optional: true })`.
-5. Baja lógica (`activo=false`), nunca DELETE físico. No leer BD de otro servicio.
-6. Antes de terminar: `npm run build` compila y el servicio arranca; `/stats` respeta el shape.
-7. No commit/push salvo pedido. Español y estilo existente.
+1. Solo edita `services/ms-modulo2/`. 2. **Sin dependencias nuevas**: el circuit breaker, el rate limit y la caché se implementan a mano (clase `CircuitBreaker` en `src/buro/`). 3. Respeta el contrato. 4. No commit/push salvo pedido.
 
 ## Checklist
-- [ ] Entidad real en `schema.prisma` + seed realista (8–15 filas)
-- [ ] CRUD + validaciones (class-validator) documentadas en Swagger
-- [ ] Regla de negocio en backend con mensaje claro
-- [ ] Evento publicado/consumido (Kafka) y probado por Plan B (`POST /eventos`)
-- [ ] `GET /stats` con el shape EXACTO del contrato
-- [ ] `npm run smoke` en verde para este servicio
-- [ ] Endpoints, reglas y evidencias (capturas Swagger) enviadas a **Elias** para el informe
-- [ ] PR a `main` antes de T+55 (MVP 1)
+- [ ] Seed: 2 modelos (`v1.0` azul activo, `v1.1` verde), 15 perfiles alternativos realistas
+- [ ] Cálculo de score + SHAP + bandas
+- [ ] Buró SOAP simulado + **circuit breaker + caché + rate limit** + `/buro/estado`
+- [ ] Consumo de `creditos.solicitud.recibida` → publica `scoring.score.calculado`
+- [ ] **Blue/green**: `/modelos`, `/modelos/activar`, `/modelos/rollback`
+- [ ] `/stats` con shape exacto · PR **19:30**
+- [ ] Endpoints, reglas y capturas → **Elias** (fase de ejecución) · parámetros del breaker y flujo del pipeline → **Axl** (diseño)

@@ -1,4 +1,4 @@
-﻿# AGENTS.md — NeoLend Financial Corp. · Hackathon Final de Arquitectura de Software
+# AGENTS.md — NeoLend Financial Corp. · Hackathon Final de Arquitectura de Software
 
 > Guía para cualquier IA (Claude, Copilot, Cursor…) que use alguien del equipo. Lee también el `AGENTS.md` de la carpeta donde trabajes y el plan del día: `PLAN_HACKATHON.md`.
 > **Estado:** el esqueleto todavía usa la entidad de ejemplo `Registro`; cada dueño la reemplaza por las entidades reales de su contrato (`contracts/moduloN.md`).

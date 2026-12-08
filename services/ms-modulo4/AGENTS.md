@@ -1,57 +1,70 @@
-# AGENTS.md — ms-modulo4 · Servicio M4
+# AGENTS.md — ms-modulo4 · Servicio de Cobranza
 
 > Lee también el `AGENTS.md` de la raíz. **Contrato:** `contracts/modulo4.md` (manda sobre este archivo).
 
 | Dato | Valor |
 |---|---|
-| Nombre real | Servicio M4 *(se renombra al llegar el kata)* |
+| Nombre real | **Servicio de Cobranza** |
 | Dueño back | **Jean** (único que edita esta carpeta) |
-| Dueño front | Axl (`apps/web/app/modulo4`) |
-| MVP / Sprint | MVP 3 · Sprint 2 |
+| Dueño front | Axl (`app/modulo4`) |
+| MVP / Sprint | **MVP 2** · Sprint 2 |
 | Puerto | **3004** · Swagger http://localhost:3004/docs |
-| BD | Postgres `db_modulo4` en localhost:5433 (Database per Service) |
-| Hito (merge a main) | **T+95 (MVP 3)** |
+| BD | Postgres `db_modulo4` |
+| Hito | PR **20:05 (MVP 2)** |
 
 ## Qué hace
-Por definir con el kata. Hoy: CRUD de `Registro` (entidad de ejemplo) con regla de transición de estados, baja lógica, auditoría append-only y eventos.
+Gestiona el **ciclo de vida completo de la cobranza**: genera el plan de cuotas al desembolsar, registra pagos, calcula la mora, envía **recordatorios automáticos por WhatsApp/SMS/email** (simulados, con bitácora), gestiona **acuerdos de pago** y **reestructuraciones**, y genera el **reporte a burós de crédito**.
 
-## Modelo propuesto
-`prisma/schema.prisma`: reemplazar `Registro` por la entidad real. **No tocar** `Auditoria` ni `EventoRecibido` (los usa la plantilla).
+## Modelo propuesto (Prisma)
+- `PlanPago`: `id`, `creditoId` (único), `cliente`, `monto`, `tasa`, `plazoMeses`, `estado` (`VIGENTE` | `EN_MORA` | `REESTRUCTURADO` | `CANCELADO`), `segmento` (banda de score).
+- `Cuota`: `id`, `planId`, `numero`, `vence`, `capital`, `interes`, `total`, `pagado`, `estado` (`PENDIENTE` | `PAGADA` | `VENCIDA`), `diasMora`.
+- `Pago`: `id`, `cuotaId`, `monto`, `canal`, `fecha`.
+- `Gestion` (recordatorio/contacto): `id`, `planId`, `canal` (`WHATSAPP` | `SMS` | `EMAIL`), `mensaje`, `resultado`, `fecha`.
+- `Acuerdo`: `id`, `planId`, `tipo` (`ACUERDO_PAGO` | `REESTRUCTURACION`), `detalle` (JSON), `estado`, `creadoPor`, `fecha`.
+- `ReporteBuro`: `id`, `periodo`, `registros` (JSON), `fecha`.
 
 ## Endpoints propuestos
-Ver contrato §2. Mantener siempre: `GET /health`, `GET /stats` (**shape exacto del contrato §5**), `POST /eventos`, `GET /eventos`.
+| Método | Ruta | Rol | Descripción |
+|---|---|---|---|
+| GET | `/planes` | COBRANZA, ADMIN | Cartera (query: `estado`, `segmento`, `diasMoraMin`) |
+| GET | `/planes/:id` | COBRANZA, ADMIN | Plan + cuotas + gestiones + acuerdos |
+| GET | `/planes/mios` | SOLICITANTE | Planes del `x-usuario` |
+| POST | `/pagos` | SOLICITANTE, COBRANZA | Registra pago de una cuota |
+| POST | `/mora/procesar` | COBRANZA, ADMIN | Recalcula mora (simula el paso de días) y envía recordatorios |
+| POST | `/planes/:id/recordatorio` | COBRANZA | Recordatorio manual por canal |
+| POST | `/planes/:id/acuerdos` | **COBRANZA** | Acuerdo de pago |
+| POST | `/planes/:id/reestructurar` | **COBRANZA** | Reestructuración (nuevo plazo/cuotas) |
+| POST | `/reportes/buro` | COBRANZA, ADMIN | Genera reporte del periodo para burós |
+| GET | `/health` · `/stats` · `POST /eventos` · `GET /eventos` | — | De la plantilla |
 
-## Regla de negocio
-Ver contrato §3. Va en el *service* y lanza `BadRequestException('mensaje claro')` (el front lo muestra en un toast).
+## Reglas de negocio
+- **RN-4.1** Al consumir `desembolso.completado` se crea el plan con **sistema francés** (cuota fija).
+- **RN-4.2** Recordatorios: 3 días antes del vencimiento (WhatsApp), el día del vencimiento (SMS), a los 5 días de mora (email + llamada de gestor).
+- **RN-4.3** Mora > 0 días → cuota `VENCIDA` y plan `EN_MORA`; publica `cobranza.cuota.vencida`.
+- **RN-4.4** Reestructuración solo con plan `EN_MORA` y solo por `COBRANZA` → 400/403 con mensaje claro; máximo **1** reestructuración por crédito.
+- **RN-4.5** Un pago no puede exceder el saldo de la cuota; el exceso se aplica a la siguiente.
+- **RN-4.6** Todas las cuotas pagadas → plan `CANCELADO`.
 
 ## Eventos
-- **Publica:** —
-- **Consume:** `modulo1.registro.creado`, `modulo1.registro.estado-cambiado` → lógica en `EventosService.manejar()`
-- **Plan B HTTP (EVENT_SUBSCRIBERS):** —
+- **Consume:** `desembolsos.desembolso.completado`.
+- **Publica:** `cobranza.pago.registrado`, `cobranza.cuota.vencida`, `cobranza.credito.reestructurado` → M1, M5.
+- **Plan B (`EVENT_SUBSCRIBERS`):** `http://localhost:3001,http://localhost:3005`.
+
+## `/stats` (shape base + extras)
+Base (`porEstado` con `{nombre, cantidad}`) + `moraPct`, `montoVencido`, `recuperadoMes`, `gestionesPorCanal` (`[{nombre, cantidad}]`).
 
 ## Comandos
 ```powershell
-npm ci                 # dependencias (lockfile incluido; NO usar npm install con paquetes nuevos)
-npm run db:setup       # prisma generate + db push + seed realista
-npm run start:dev      # hot reload en :3004
+npm ci; npm run db:setup; npm run start:dev
 ```
-Plan B sin Kafka: en `.env` poner `EVENTS_MODE=http`.
 
 ## Reglas para la IA
-1. Solo edita `services/ms-modulo4/`. Nada de `apps/web`, docker ni contratos.
-2. No instales dependencias nuevas sin confirmación (la única acordada es `kafkajs`).
-3. Respeta el contrato; si hay que cambiarlo, avisa a Axl.
-4. Query params opcionales: `@Query() dto` con `@IsOptional() @Type(() => Number)`. **Nunca** `ParseIntPipe({ optional: true })`.
-5. Baja lógica (`activo=false`), nunca DELETE físico. No leer BD de otro servicio.
-6. Antes de terminar: `npm run build` compila y el servicio arranca; `/stats` respeta el shape.
-7. No commit/push salvo pedido. Español y estilo existente.
+1. Solo edita `services/ms-modulo4/`. 2. Sin dependencias nuevas (mensajería simulada: se registra en `Gestion`, no se envía nada real). 3. Respeta el contrato. 4. No commit/push salvo pedido.
 
 ## Checklist
-- [ ] Entidad real en `schema.prisma` + seed realista (8–15 filas)
-- [ ] CRUD + validaciones (class-validator) documentadas en Swagger
-- [ ] Regla de negocio en backend con mensaje claro
-- [ ] Evento publicado/consumido (Kafka) y probado por Plan B (`POST /eventos`)
-- [ ] `GET /stats` con el shape EXACTO del contrato
-- [ ] `npm run smoke` en verde para este servicio
-- [ ] Endpoints, reglas y evidencias (capturas Swagger) enviadas a **Elias** para el informe
-- [ ] PR a `main` antes de T+95 (MVP 3)
+- [ ] Seed: 12 planes realistas (vigentes, en mora 5–60 días, uno reestructurado, uno cancelado) con cuotas y gestiones
+- [ ] Plan francés al consumir `desembolso.completado`
+- [ ] Pagos, mora, recordatorios por canal
+- [ ] Acuerdos, reestructuración (guard `COBRANZA`), reporte a buró
+- [ ] `/stats` con shape exacto · PR **20:05**
+- [ ] Endpoints, reglas y capturas → **Elias** (fase de ejecución)
