@@ -5,6 +5,10 @@
   "description": "Servicio Central (M1) — dueño: Jean",
   "scripts": {
     "build": "nest build",
+    "test": "npm run build && node --test test/*.test.cjs",
+    "test:integracion": "npm run build && node test/integracion.cjs",
+    "test:kafka": "npm run build && node test/kafka.cjs",
+    "test:planb": "npm run build && node test/integracion.cjs --sin-broker",
     "start": "node dist/main",
     "start:dev": "nest start --watch",
     "db:push": "prisma db push --skip-generate",

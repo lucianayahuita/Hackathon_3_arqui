@@ -1,18 +1,21 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsISO8601, IsObject, IsOptional, IsString } from 'class-validator';
+import { IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString } from 'class-validator';
 
 /** Sobre (envelope) común de TODOS los eventos del sistema. */
 export class EventoDto {
   @ApiProperty({ example: '7f1c2a9e-1b7a-4d55-9a51-3c2f0f6b2a10' })
   @IsString()
+  @IsNotEmpty()
   id!: string;
 
-  @ApiProperty({ example: 'modulo1.registro.creado', description: 'Topic / tipo: <modulo>.<entidad>.<accion>' })
+  @ApiProperty({ example: 'scoring.score.calculado', description: 'Topic de dominio según el contrato' })
   @IsString()
+  @IsNotEmpty()
   tipo!: string;
 
   @ApiProperty({ example: 'modulo1' })
   @IsString()
+  @IsNotEmpty()
   origen!: string;
 
   @ApiProperty({ example: '2026-12-08T14:05:00.000Z' })
