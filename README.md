@@ -1,13 +1,12 @@
-# Hackathon 3 · Arquitectura de Software
+# NeoLend Financial Corp. — Hackathon 3 · Arquitectura de Software
 
-Esqueleto **genérico** de un sistema de microservicios orientado a eventos, listo para adaptar al kata:
-6 servicios NestJS (una BD por servicio) + Redpanda (Kafka) con Plan B HTTP + Next.js como front y API Gateway.
+Plataforma FinTech de **Crédito Digital con Scoring Alternativo** construida con **microservicios orientados a eventos**:
+6 servicios NestJS (Database per Service en PostgreSQL 16) + Redpanda (Kafka) con Plan B HTTP + Next.js 15 como Portal Web y API Gateway.
 
-> Al llegar el kata se renombran módulos, entidades y pantallas. La entidad `Registro` es solo un ejemplo funcional.
-
-- Plan del día: [PLAN_HACKATHON.md](PLAN_HACKATHON.md)
-- Reglas para IA y dueños por carpeta: [AGENTS.md](AGENTS.md)
-- Contratos por servicio: [contracts/](contracts/) · Diagramas y ADRs: [docs/](docs/)
+- Kata oficial: [docs/KATA ARQUITECTÓNICO - ExamenFinal.docx](docs/KATA%20ARQUITECT%C3%93NICO%20-%20ExamenFinal.docx)
+- Informe 3ra Hackathon (plantilla adaptada): [docs/Informe_3RA_Hackathon_NeoLend.docx](docs/Informe_3RA_Hackathon_NeoLend.docx)
+- Plan del día: [PLAN_HACKATHON.md](PLAN_HACKATHON.md) · Reglas y dueños: [AGENTS.md](AGENTS.md)
+- Contratos: [contracts/](contracts/) · Diagramas C4/Scoring/Activo-Activo y ADRs: [docs/](docs/)
 
 ---
 
@@ -41,13 +40,13 @@ Esqueleto **genérico** de un sistema de microservicios orientado a eventos, lis
 
 | Componente | Carpeta | Puerto | Gateway | BD | MVP | Back | Front |
 |---|---|---|---|---|---|---|---|
-| Front + API Gateway | `apps/web` | **3000** | — | — | todos | — | Luciana / Axl |
-| M1 · Central | `services/ms-modulo1` | **3001** | `/api/m1/*` | `db_modulo1` | 1 | Jean | Axl |
-| M2 | `services/ms-modulo2` | **3002** | `/api/m2/*` | `db_modulo2` | 1 | Laura | Luciana |
-| M3 | `services/ms-modulo3` | **3003** | `/api/m3/*` | `db_modulo3` | 2 | Elias | Luciana |
-| M4 | `services/ms-modulo4` | **3004** | `/api/m4/*` | `db_modulo4` | 3 | Jean | Axl |
-| M5 | `services/ms-modulo5` | **3005** | `/api/m5/*` | `db_modulo5` | 3 | Laura | Luciana |
-| M6 | `services/ms-modulo6` | **3006** | `/api/m6/*` | `db_modulo6` | 4 | Elias | Axl |
+| Panel de Analítica + Gateway | `apps/web` | **3000** | — | — | todos | — | Luciana / Axl |
+| M1 · Créditos (CQRS + Event Sourcing + Firma Ed25519) | `services/ms-modulo1` | **3001** | `/api/m1/*` | `db_modulo1` | 1 y 4 | Jean | Axl (auditoría: Luciana) |
+| M2 · Motor de Scoring (SHAP · Blue/Green · CB) | `services/ms-modulo2` | **3002** | `/api/m2/*` | `db_modulo2` | 1 (60%) | Laura | Luciana |
+| M3 · Servicio de Desembolsos | `services/ms-modulo3` | **3003** | `/api/m3/*` | `db_modulo3` | 2 (70%) | Elias | Luciana |
+| M4 · Servicio de Cobranza | `services/ms-modulo4` | **3004** | `/api/m4/*` | `db_modulo4` | 2 (70%) | Jean | Axl |
+| M5 · Portal de Inversionistas (Read Model) | `services/ms-modulo5` | **3005** | `/api/m5/*` | `db_modulo5` | 3 (80%) | Laura | Luciana |
+| M6 · Identidad, Fraude Local y Educación | `services/ms-modulo6` | **3006** | `/api/m6/*` | `db_modulo6` | 3 (80%) | Elias | Axl |
 | Plantilla (no tocar) | `services/ms-template` | 3000* | — | `db_template` | — | — | — |
 
 \* La plantilla no se levanta en la hackathon.

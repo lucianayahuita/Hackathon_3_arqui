@@ -45,11 +45,15 @@ function Navegacion({ onNavigate }: { onNavigate?: () => void }) {
 
 function Marca() {
   return (
-    <div className="flex items-center gap-2 border-b px-5 py-4">
-      <div className="grid size-8 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">{SISTEMA.sigla}</div>
-      <div className="leading-tight">
-        <p className="text-sm font-semibold">{SISTEMA.nombre}</p>
-        <p className="text-xs text-muted-foreground">Microservicios + eventos</p>
+    <div className="flex items-center gap-3 border-b border-sidebar-border px-5 py-4">
+      <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-primary text-xs font-bold tracking-tight text-sidebar-primary-foreground">
+        {SISTEMA.sigla}
+      </div>
+      <div className="min-w-0 leading-tight">
+        <p className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
+          {SISTEMA.nombre}
+        </p>
+        <p className="truncate text-xs text-sidebar-foreground/65">Crédito Digital · FinTech</p>
       </div>
     </div>
   );
