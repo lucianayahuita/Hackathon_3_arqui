@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { Consumer, Kafka, logLevel, Producer } from 'kafkajs';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventoDto } from './evento.dto';
+import { ScoringService } from '../scoring/scoring.service';
 
 type Canal = 'kafka' | 'http';
 
@@ -23,7 +24,7 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
   private consumer?: Consumer;
   private kafkaListo = false;
 
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private scoring: ScoringService) {}
 
   onModuleInit() {
     if (this.modo !== 'kafka') {
@@ -122,12 +123,34 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
     return { duplicado: false };
   }
 
-  /** TODO (dueño back): reacción de negocio a cada evento consumido. */
   private async manejar(evento: EventoDto) {
     switch (evento.tipo) {
-      // case 'modulo1.registro.creado':
-      //   await this.prisma.registro.create({ ... });
-      //   break;
+      case 'creditos.solicitud.recibida': {
+        const solicitudId = String(evento.datos.solicitudId ?? '');
+        const documento = String(evento.datos.documento ?? '');
+        if (!solicitudId || !documento) {
+          this.logger.warn('Evento creditos.solicitud.recibida sin solicitudId o documento');
+          break;
+        }
+        const decision = await this.scoring.calcular({ solicitudId, documento });
+        await this.publicar('scoring.score.calculado', {
+          solicitudId: decision.solicitudId,
+          score: decision.score,
+          banda: decision.banda,
+          shap: decision.shap,
+          entradas: decision.entradas,
+          modeloVersion: decision.modeloVersion,
+          fuenteBuro: decision.fuenteBuro,
+          duracionMs: decision.duracionMs,
+        });
+        break;
+      }
+      case 'educacion.curso.completado': {
+        const documento = String(evento.datos.documento ?? '');
+        const puntos = Number(evento.datos.puntos ?? 0);
+        if (documento) await this.scoring.registrarBono(documento, puntos);
+        break;
+      }
       default:
         break;
     }

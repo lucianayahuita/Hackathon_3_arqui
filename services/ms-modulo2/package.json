@@ -5,6 +5,7 @@
   "description": "Servicio M2 — dueño: Laura",
   "scripts": {
     "build": "nest build",
+    "test": "node --test -r ts-node/register src/*/*.spec.ts",
     "start": "node dist/main",
     "start:dev": "nest start --watch",
     "db:push": "prisma db push --skip-generate",
