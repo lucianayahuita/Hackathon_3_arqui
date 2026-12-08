@@ -1,4 +1,4 @@
-// Modelo de ejemplo. Reemplaza "Registro" por la entidad real del kata (ver contracts/).
+// Identidad, Fraude y Educación (M6) — db_modulo6. Contrato: contracts/modulo6.md
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,15 +8,67 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Registro {
-  id         Int      @id @default(autoincrement())
-  codigo     String   @unique
-  nombre     String
-  estado     String   @default("PENDIENTE") // PENDIENTE | EN_PROCESO | COMPLETADO | RECHAZADO
-  monto      Float    @default(0)
-  activo     Boolean  @default(true) // baja lógica
-  creadoEn   DateTime @default(now())
-  actualizadoEn DateTime @updatedAt
+model IdentidadRobada {
+  id                  Int      @id @default(autoincrement())
+  documentoHash       String   @unique
+  plantillaBiometrica String
+  fuente              String
+  reportadaPor        String   @default("sistema")
+  reportadaEn         DateTime @default(now())
+}
+
+model VerificacionFraude {
+  id              Int      @id @default(autoincrement())
+  solicitudId     String   @unique
+  documentoHash   String
+  dispositivo     String?
+  similitudMax    Float
+  coincidencias   Json
+  reglasActivadas Json
+  riesgo          String
+  duracionMs      Int
+  fecha           DateTime @default(now())
+
+  @@index([documentoHash, fecha])
+  @@index([dispositivo, fecha])
+  @@index([riesgo])
+}
+
+model Curso {
+  id          Int             @id @default(autoincrement())
+  titulo      String
+  descripcion String          @default("")
+  modulos     Int
+  puntos      Int
+  bonoScore   Int
+  bonoTasaPct Float
+  insignia    String          @default("")
+  activo      Boolean         @default(true)
+  progresos   ProgresoCurso[]
+}
+
+model ProgresoCurso {
+  id                 Int       @id @default(autoincrement())
+  documento          String
+  cursoId            Int
+  curso              Curso     @relation(fields: [cursoId], references: [id])
+  modulosCompletados Int       @default(0)
+  avancePct          Int       @default(0)
+  puntos             Int       @default(0)
+  completadoEn       DateTime?
+  actualizadoEn      DateTime  @updatedAt
+
+  @@unique([documento, cursoId])
+}
+
+model PerfilGamificado {
+  documento      String   @id
+  puntosTotales  Int      @default(0)
+  nivel          String   @default("BRONCE")
+  insignias      Json     @default("[]")
+  bonoScoreTotal Int      @default(0)
+  bonoTasaTotal  Float    @default(0)
+  actualizadoEn  DateTime @updatedAt
 }
 
 // Auditoría append-only: nunca se actualiza ni se borra
