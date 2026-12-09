@@ -19,6 +19,92 @@ model Registro {
   actualizadoEn DateTime @updatedAt
 }
 
+model PlanPago {
+  id Int @id @default(autoincrement())
+  creditoId String @unique
+  cliente String
+  usuario String?
+  monto Decimal @db.Decimal(16, 2)
+  tasa Float
+  plazoMeses Int
+  estado String @default("VIGENTE")
+  segmento String
+  activo Boolean @default(true)
+  creadoEn DateTime @default(now())
+  fechaOperacion DateTime?
+  cuotas Cuota[]
+  gestiones Gestion[]
+  acuerdos Acuerdo[]
+  @@index([usuario])
+}
+
+model Cuota {
+  id Int @id @default(autoincrement())
+  planId Int
+  plan PlanPago @relation(fields: [planId], references: [id])
+  numero Int
+  vence DateTime
+  capital Decimal @db.Decimal(16, 2)
+  interes Decimal @db.Decimal(16, 2)
+  total Decimal @db.Decimal(16, 2)
+  pagado Decimal @default(0) @db.Decimal(16, 2)
+  estado String @default("PENDIENTE")
+  diasMora Int @default(0)
+  activo Boolean @default(true)
+  pagos Pago[]
+  @@unique([planId, numero])
+}
+
+model Pago {
+  id Int @id @default(autoincrement())
+  operacionId String
+  cuotaId Int
+  cuota Cuota @relation(fields: [cuotaId], references: [id])
+  monto Decimal @db.Decimal(16, 2)
+  canal String
+  fecha DateTime @default(now())
+}
+
+model Gestion {
+  id Int @id @default(autoincrement())
+  planId Int
+  plan PlanPago @relation(fields: [planId], references: [id])
+  clave String @unique
+  canal String
+  mensaje String
+  resultado String
+  fecha DateTime @default(now())
+}
+
+model Acuerdo {
+  id Int @id @default(autoincrement())
+  planId Int
+  plan PlanPago @relation(fields: [planId], references: [id])
+  tipo String
+  detalle Json
+  estado String @default("VIGENTE")
+  creadoPor String
+  fecha DateTime @default(now())
+}
+
+model ReporteBuro {
+  id Int @id @default(autoincrement())
+  periodo String
+  registros Json
+  fecha DateTime @default(now())
+}
+
+// Outbox transaccional: conserva el mismo id del sobre durante los reintentos.
+model EventoSalida {
+  id String @id
+  tipo String
+  datos Json
+  fecha DateTime @default(now())
+  publicado Boolean @default(false)
+  intentos Int @default(0)
+  proximoIntento DateTime @default(now())
+}
+
 // Auditoría append-only: nunca se actualiza ni se borra
 model Auditoria {
   id       Int      @id @default(autoincrement())
