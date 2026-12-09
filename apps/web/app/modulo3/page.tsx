@@ -30,6 +30,8 @@ const CANAL: Record<CanalDesembolso, { label: string; icono: typeof Wallet }> = 
   CORRESPONSAL: { label: "Corresponsal", icono: Store },
 };
 const FILTROS: ("TODOS" | EstadoDesembolso)[] = ["TODOS", "COMPLETADO", "EN_PROCESO", "PENDIENTE", "FALLIDO"];
+// El backend de M3 agrega motivoFallo (no está en el tipo compartido de Axl).
+const motivoFallo = (d: Desembolso) => (d as Desembolso & { motivoFallo?: string | null }).motivoFallo ?? null;
 const fecha = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleString("es-BO", { dateStyle: "short", timeStyle: "short" }) : "—";
 
@@ -237,9 +239,15 @@ export default function DesembolsosPage() {
                     <dd className="font-semibold tabular-nums">{formatUsd(actual.monto)}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <dt className="text-muted-foreground">Destino (cifrado)</dt>
+                    <dt className="text-muted-foreground">Destino (enmascarado)</dt>
                     <dd className="font-mono text-xs">{actual.destino}</dd>
                   </div>
+                  {motivoFallo(actual) && (
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted-foreground">Motivo del fallo</dt>
+                      <dd className="text-right text-destructive">{motivoFallo(actual)}</dd>
+                    </div>
+                  )}
                   {actual.codigoRetiro && (
                     <div className="flex justify-between gap-2">
                       <dt className="text-muted-foreground">Código de retiro (72 h)</dt>
