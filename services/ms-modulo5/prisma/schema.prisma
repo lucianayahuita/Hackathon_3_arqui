@@ -1,4 +1,3 @@
-// Modelo de ejemplo. Reemplaza "Registro" por la entidad real del kata (ver contracts/).
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,33 +7,84 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Registro {
-  id         Int      @id @default(autoincrement())
-  codigo     String   @unique
-  nombre     String
-  estado     String   @default("PENDIENTE") // PENDIENTE | EN_PROCESO | COMPLETADO | RECHAZADO
-  monto      Float    @default(0)
-  activo     Boolean  @default(true) // baja lógica
-  creadoEn   DateTime @default(now())
-  actualizadoEn DateTime @updatedAt
+enum BandaRiesgo {
+  A
+  B
+  C
+  D
+}
+
+enum EstadoPosicion {
+  APROBADO
+  DESEMBOLSADO
+  EN_MORA
+  CANCELADO
+}
+
+model Fondo {
+  id                   Int               @id @default(autoincrement())
+  nombre               String            @unique
+  inversionistaUsuario String?           @unique
+  capitalComprometido  Float
+  capitalColocado      Float             @default(0)
+  limiteExposicionPct  Json
+  activo               Boolean           @default(true)
+  creadoEn             DateTime          @default(now())
+  actualizadoEn        DateTime          @updatedAt
+  posiciones           PosicionCredito[]
+  snapshots            MetricaSnapshot[]
+}
+
+model PosicionCredito {
+  id              Int            @id @default(autoincrement())
+  creditoId       String         @unique
+  fondoId         Int
+  fondo           Fondo          @relation(fields: [fondoId], references: [id])
+  monto           Float
+  tasa            Float
+  plazoMeses      Int
+  banda           BandaRiesgo
+  estado          EstadoPosicion @default(APROBADO)
+  saldo           Float
+  pagado          Float          @default(0)
+  diasMora        Int            @default(0)
+  fechaDesembolso DateTime?
+  creadoEn        DateTime       @default(now())
+  actualizadoEn   DateTime       @updatedAt
+
+  @@index([fondoId, estado])
+  @@index([fondoId, banda])
+}
+
+model MetricaSnapshot {
+  id              Int      @id @default(autoincrement())
+  fondoId         Int
+  fondo           Fondo    @relation(fields: [fondoId], references: [id])
+  tir             Float
+  moraPct         Float
+  flujoProyectado Json
+  exposicion      Json
+  fecha           DateTime @default(now())
+
+  @@index([fondoId, fecha])
 }
 
 // Auditoría append-only: nunca se actualiza ni se borra
 model Auditoria {
-  id       Int      @id @default(autoincrement())
-  accion   String
-  entidad  String
+  id        Int      @id @default(autoincrement())
+  accion    String
+  entidad   String
   entidadId String
-  detalle  Json?
-  fecha    DateTime @default(now())
+  detalle   Json?
+  fecha     DateTime @default(now())
 }
 
 // Eventos recibidos (idempotencia + evidencia de consumo)
 model EventoRecibido {
-  id       String   @id // id del evento (uuid)
-  tipo     String
-  origen   String
-  datos    Json
-  canal    String   // kafka | http
-  fecha    DateTime @default(now())
+  id     String   @id // id del evento (uuid)
+  tipo   String
+  origen String
+  datos  Json
+  canal  String   // kafka | http
+  fecha  DateTime @default(now())
 }

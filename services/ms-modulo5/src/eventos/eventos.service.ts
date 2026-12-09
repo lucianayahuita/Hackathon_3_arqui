@@ -1,14 +1,15 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Consumer, Kafka, logLevel, Producer } from 'kafkajs';
+import { FondosService } from '../fondos/fondos.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventoDto } from './evento.dto';
 
 type Canal = 'kafka' | 'http';
 
 /**
- * Publica y consume eventos.
- * - EVENTS_MODE=kafka: publica en Redpanda; si falla, Plan B → POST /eventos a EVENT_SUBSCRIBERS.
+ * Consume eventos de M1, M3 y M4 para mantener el Read Model CQRS de M5.
+ * - EVENTS_MODE=kafka: consume desde Redpanda con fallback Plan B → POST /eventos.
  * - EVENTS_MODE=http : Plan B directo.
  * El consumo (Kafka o POST /eventos) termina SIEMPRE en procesar().
  */
@@ -16,21 +17,20 @@ type Canal = 'kafka' | 'http';
 export class EventosService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Eventos');
   private readonly modo = (process.env.EVENTS_MODE ?? 'kafka') as Canal;
-  private readonly origen = process.env.MODULE_KEY ?? 'template';
+  private readonly origen = process.env.MODULE_KEY ?? 'modulo5';
   private readonly topics = lista(process.env.KAFKA_TOPICS_CONSUME);
   private readonly suscriptores = lista(process.env.EVENT_SUBSCRIBERS);
   private producer?: Producer;
   private consumer?: Consumer;
   private kafkaListo = false;
 
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private fondos: FondosService) {}
 
   onModuleInit() {
     if (this.modo !== 'kafka') {
       this.logger.warn('EVENTS_MODE=http → Plan B activo (sin Kafka)');
       return;
     }
-    // No se espera: el servicio arranca aunque Redpanda no esté.
     void this.conectarKafka();
   }
 
@@ -76,7 +76,6 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
     return { modo: this.modo, kafka: this.kafkaListo ? 'up' : 'down', consume: this.topics, planB: this.suscriptores };
   }
 
-  /** Publica un evento de dominio. Nunca lanza: un fallo de mensajería no rompe la operación. */
   async publicar(tipo: string, datos: Record<string, unknown>) {
     const evento: EventoDto = { id: randomUUID(), tipo, origen: this.origen, fecha: new Date().toISOString(), datos };
     if (this.modo === 'kafka' && this.kafkaListo && this.producer) {
@@ -122,12 +121,24 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
     return { duplicado: false };
   }
 
-  /** TODO (dueño back): reacción de negocio a cada evento consumido. */
   private async manejar(evento: EventoDto) {
+    const datos = (evento.datos ?? {}) as Record<string, unknown>;
     switch (evento.tipo) {
-      // case 'modulo1.registro.creado':
-      //   await this.prisma.registro.create({ ... });
-      //   break;
+      case 'creditos.credito.aprobado':
+        await this.fondos.registrarCreditoAprobado(datos);
+        break;
+      case 'desembolsos.desembolso.completado':
+        await this.fondos.registrarDesembolsoCompletado(datos);
+        break;
+      case 'cobranza.pago.registrado':
+        await this.fondos.registrarPago(datos);
+        break;
+      case 'cobranza.cuota.vencida':
+        await this.fondos.registrarCuotaVencida(datos);
+        break;
+      case 'cobranza.credito.reestructurado':
+        await this.fondos.registrarReestructuracion(datos);
+        break;
       default:
         break;
     }
