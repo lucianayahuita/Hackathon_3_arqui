@@ -11,7 +11,7 @@ async function bootstrap() {
     new ValidationPipe({ whitelist: true, transform: true, transformOptions: { enableImplicitConversion: false } }),
   );
 
-  const nombre = process.env.SERVICE_NAME ?? 'Microservicio';
+  const nombre = process.env.SERVICE_NAME ?? 'Servicio de Cobranza';
   const config = new DocumentBuilder()
     .setTitle(nombre)
     .setDescription(`API de ${nombre} (${process.env.MODULE_KEY}). Ver contracts/${process.env.MODULE_KEY}.md`)
@@ -19,7 +19,7 @@ async function bootstrap() {
     .build();
   SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, config));
 
-  const port = Number(process.env.PORT ?? 3000);
+  const port = Number(process.env.PORT ?? 3004);
   await app.listen(port);
   Logger.log(`${nombre} en http://localhost:${port} · Swagger /docs`, 'Bootstrap');
 }

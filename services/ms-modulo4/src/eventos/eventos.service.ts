@@ -1,8 +1,11 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import { randomUUID } from 'crypto';
 import { Consumer, Kafka, logLevel, Producer } from 'kafkajs';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventoDto } from './evento.dto';
+import { crearPlan } from '../cobranza/crear-plan';
 
 type Canal = 'kafka' | 'http';
 
@@ -16,16 +19,20 @@ type Canal = 'kafka' | 'http';
 export class EventosService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Eventos');
   private readonly modo = (process.env.EVENTS_MODE ?? 'kafka') as Canal;
-  private readonly origen = process.env.MODULE_KEY ?? 'template';
-  private readonly topics = lista(process.env.KAFKA_TOPICS_CONSUME);
+  private readonly origen = process.env.MODULE_KEY ?? 'modulo4';
+  private readonly topics = lista(process.env.KAFKA_TOPICS_CONSUME ?? 'desembolsos.desembolso.completado');
   private readonly suscriptores = lista(process.env.EVENT_SUBSCRIBERS);
   private producer?: Producer;
   private consumer?: Consumer;
   private kafkaListo = false;
+  private timer?: NodeJS.Timeout;
+  private despachando = false;
 
   constructor(private prisma: PrismaService) {}
 
   onModuleInit() {
+    this.timer = setInterval(() => { void this.despachar().catch(e => this.logger.error(e.message)); }, 2000);
+    this.timer.unref();
     if (this.modo !== 'kafka') {
       this.logger.warn('EVENTS_MODE=http → Plan B activo (sin Kafka)');
       return;
@@ -43,12 +50,19 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
       connectionTimeout: 3000,
     });
     try {
+      const admin = kafka.admin();
+      try {
+        await admin.connect();
+        await admin.createTopics({ waitForLeaders: true, topics: [...this.topics, 'cobranza.pago.registrado', 'cobranza.cuota.vencida', 'cobranza.credito.reestructurado'].map(topic => ({ topic, numPartitions: 1, replicationFactor: 1 })) });
+      } finally { await admin.disconnect(); }
       this.producer = kafka.producer({ allowAutoTopicCreation: true });
       await this.producer.connect();
       if (this.topics.length) {
-        this.consumer = kafka.consumer({ groupId: `grupo-${this.origen}` });
+        this.consumer = kafka.consumer({ groupId: process.env.KAFKA_GROUP_ID ?? `grupo-${this.origen}` });
+        this.consumer.on(this.consumer.events.CRASH, () => { this.kafkaListo = false; });
+        this.consumer.on(this.consumer.events.GROUP_JOIN, () => { this.kafkaListo = true; });
         await this.consumer.connect();
-        await this.consumer.subscribe({ topics: this.topics, fromBeginning: false });
+        await this.consumer.subscribe({ topics: this.topics, fromBeginning: process.env.KAFKA_FROM_BEGINNING !== 'false' });
         await this.consumer.run({
           eachMessage: async ({ message }) => {
             try {
@@ -56,11 +70,12 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
               await this.procesar(evento, 'kafka');
             } catch (e) {
               this.logger.error(`Mensaje inválido: ${(e as Error).message}`);
+              throw e;
             }
           },
         });
       }
-      this.kafkaListo = true;
+      if (!this.topics.length) this.kafkaListo = true;
       this.logger.log(`Kafka conectado · consume: [${this.topics.join(', ') || '—'}]`);
     } catch (e) {
       this.kafkaListo = false;
@@ -69,6 +84,7 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
     await Promise.allSettled([this.producer?.disconnect(), this.consumer?.disconnect()]);
   }
 
@@ -76,24 +92,29 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
     return { modo: this.modo, kafka: this.kafkaListo ? 'up' : 'down', consume: this.topics, planB: this.suscriptores };
   }
 
-  /** Publica un evento de dominio. Nunca lanza: un fallo de mensajería no rompe la operación. */
+  /** Guarda primero en el outbox: los fallos de transporte no pierden pagos. */
   async publicar(tipo: string, datos: Record<string, unknown>) {
     const evento: EventoDto = { id: randomUUID(), tipo, origen: this.origen, fecha: new Date().toISOString(), datos };
+    await this.prisma.eventoSalida.create({ data: { id: evento.id, tipo, datos: datos as object } });
+    return evento;
+  }
+
+  private async enviar(evento: EventoDto) {
     if (this.modo === 'kafka' && this.kafkaListo && this.producer) {
       try {
-        await this.producer.send({ topic: tipo, messages: [{ key: String(datos.id ?? evento.id), value: JSON.stringify(evento) }] });
-        this.logger.log(`→ [kafka] ${tipo}`);
-        return { canal: 'kafka' as Canal, evento };
+        await this.producer.send({ topic: evento.tipo, messages: [{ key: String(evento.datos.creditoId ?? evento.id), value: JSON.stringify(evento) }] });
+        this.logger.log(`→ [kafka] ${evento.tipo}`);
+        return true;
       } catch (e) {
-        this.logger.warn(`Fallo Kafka al publicar ${tipo}: ${(e as Error).message} → Plan B`);
+        this.logger.warn(`Fallo Kafka al publicar ${evento.tipo}: ${(e as Error).message} → Plan B`);
       }
     }
-    await this.publicarHttp(evento);
-    return { canal: 'http' as Canal, evento };
+    return this.publicarHttp(evento);
   }
 
   private async publicarHttp(evento: EventoDto) {
-    await Promise.allSettled(
+    if (!this.suscriptores.length) return false;
+    const resultados = await Promise.allSettled(
       this.suscriptores.map(async (url) => {
         try {
           const r = await fetch(`${url}/eventos`, {
@@ -103,34 +124,45 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
             signal: AbortSignal.timeout(3000),
           });
           this.logger.log(`→ [http] ${evento.tipo} a ${url} (${r.status})`);
+          return r.ok;
         } catch (e) {
           this.logger.warn(`Plan B: ${url} no respondió (${(e as Error).message})`);
+          return false;
         }
       }),
     );
+    return resultados.every(r => r.status === 'fulfilled' && r.value);
+  }
+
+  async despachar() {
+    if (this.despachando) return;
+    this.despachando = true;
+    try {
+      const pendientes = await this.prisma.eventoSalida.findMany({ where: { publicado: false, proximoIntento: { lte: new Date() } }, orderBy: { fecha: 'asc' }, take: 20 });
+      for (const pendiente of pendientes) {
+        await this.prisma.$transaction(async tx => {
+          const bloqueo = await tx.$queryRaw<{ adquirido: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${`salida:${pendiente.id}`})::bigint) AS adquirido`;
+          if (!bloqueo[0]?.adquirido) return;
+          const actual = await tx.eventoSalida.findUniqueOrThrow({ where: { id: pendiente.id } });
+          if (actual.publicado) return;
+          const publicado = await this.enviar({ id: actual.id, tipo: actual.tipo, origen: this.origen, fecha: actual.fecha.toISOString(), datos: actual.datos as Record<string, unknown> });
+          await tx.eventoSalida.update({ where: { id: actual.id }, data: { publicado, intentos: { increment: 1 }, proximoIntento: new Date(Date.now() + Math.min(30000, 2000 * (actual.intentos + 1))) } });
+        }, { timeout: 20000 });
+      }
+    } finally { this.despachando = false; }
   }
 
   /** Punto ÚNICO de consumo (Kafka o HTTP). Idempotente por id de evento. */
   async procesar(evento: EventoDto, canal: Canal) {
-    const ya = await this.prisma.eventoRecibido.findUnique({ where: { id: evento.id } });
-    if (ya) return { duplicado: true };
-    await this.prisma.eventoRecibido.create({
-      data: { id: evento.id, tipo: evento.tipo, origen: evento.origen, datos: evento.datos as object, canal },
+    if (validateSync(plainToInstance(EventoDto, evento)).length) throw new BadRequestException('Sobre de evento inválido');
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`recibido:${evento.id}`})::bigint)::text`;
+      if (await tx.eventoRecibido.findUnique({ where: { id: evento.id } })) return { duplicado: true };
+      await crearPlan(tx, evento);
+      await tx.eventoRecibido.create({ data: { id: evento.id, tipo: evento.tipo, origen: evento.origen, datos: evento.datos as object, canal } });
+      this.logger.log(`← [${canal}] ${evento.tipo} desde ${evento.origen}`);
+      return { duplicado: false };
     });
-    this.logger.log(`← [${canal}] ${evento.tipo} desde ${evento.origen}`);
-    await this.manejar(evento);
-    return { duplicado: false };
-  }
-
-  /** TODO (dueño back): reacción de negocio a cada evento consumido. */
-  private async manejar(evento: EventoDto) {
-    switch (evento.tipo) {
-      // case 'modulo1.registro.creado':
-      //   await this.prisma.registro.create({ ... });
-      //   break;
-      default:
-        break;
-    }
   }
 
   ultimos(limit = 20) {
