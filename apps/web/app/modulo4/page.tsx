@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Módulo 4 · Servicio de Cobranza (planes de cuotas, pagos, mora, recordatorios, acuerdos y buró).
- * Dueño: Axl (back: Jean). Conectado con useApi + MOCKS_NEOLEND.m4 como fallback.
+ * Módulo 4 · Servicio de Cobranza (planes de cuotas francesas, pagos, mora, recordatorios, acuerdos y buró).
+ * Dueño: Axl (back: Jean · ms-modulo4 :3004).
+ * Conectado al backend real vía /api/m4/* con fallback a MOCKS_NEOLEND.m4.
  */
 import {
   AlertTriangle,
@@ -25,12 +26,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import {
-  BandaBadge,
-  DataSourceBadge,
-  EstadoBadge,
-  formatUsd,
-} from "@/components/widgets";
+import { BandaBadge, DataSourceBadge, EstadoBadge, formatUsd } from "@/components/widgets";
 import { api } from "@/lib/api";
 import { MOCKS_NEOLEND } from "@/lib/mocks";
 import { useRol } from "@/lib/rol";
@@ -39,122 +35,130 @@ import { useApi } from "@/lib/use-api";
 
 export default function Modulo4CobranzaPage() {
   const rol = useRol();
-  const esCobranza =
-    !rol || rol.id === "admin" || rol.id === "supervisor" || rol.nombre.toLowerCase().includes("cobranza");
+  const rolUpper = (rol?.id ?? "").toUpperCase();
+  const esSolicitante = rolUpper === "SOLICITANTE";
+  const esCobranza = rolUpper === "COBRANZA";
+  const puedePagar = esCobranza || esSolicitante;
+  const puedeProcesar = esCobranza || rolUpper === "ADMIN" || !rol;
+  const rutaPlanes = esSolicitante ? "/planes/mios" : "/planes";
 
   const {
     data: planesApi,
     loading,
-    isMock,
-    reload,
-  } = useApi<PlanPago[]>("m4", "/planes", MOCKS_NEOLEND.m4.planes);
-  const { data: statsApi, loading: loadingStats } = useApi<StatsM4>("m4", "/stats", MOCKS_NEOLEND.m4.stats);
-  const stats = statsApi ?? MOCKS_NEOLEND.m4.stats;
+    isMock: isMockPlanes,
+    reload: reloadPlanes,
+  } = useApi<PlanPago[]>("m4", rutaPlanes, MOCKS_NEOLEND.m4.planes);
+  const {
+    data: statsApi,
+    loading: loadingStats,
+    isMock: isMockStats,
+    reload: reloadStats,
+  } = useApi<StatsM4>("m4", "/stats", MOCKS_NEOLEND.m4.stats);
 
-  const [locales, setLocales] = useState<PlanPago[] | null>(null);
-  const planes = locales ?? planesApi ?? MOCKS_NEOLEND.m4.planes;
+  const isMock = isMockPlanes && isMockStats;
+  const stats = statsApi ?? MOCKS_NEOLEND.m4.stats;
+  const planes = planesApi ?? MOCKS_NEOLEND.m4.planes;
 
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("TODOS");
-  const [seleccionadoId, setSeleccionadoId] = useState<number | null>(planes[0]?.id ?? null);
+  const [seleccionadoId, setSeleccionadoId] = useState<number | null>(null);
+  const [detallePlan, setDetallePlan] = useState<PlanPago | null>(null);
   const [canalRecordatorio, setCanalRecordatorio] = useState<CanalGestion>("WHATSAPP");
   const [nuevoPlazo, setNuevoPlazo] = useState("12");
   const [montoAcuerdo, setMontoAcuerdo] = useState("250");
+  const [enviando, setEnviando] = useState(false);
 
   const filtrados = useMemo(() => {
     return planes.filter((p) => {
       const okEstado = filtroEstado === "TODOS" || p.estado === filtroEstado;
       const q = busqueda.trim().toLowerCase();
-      const okQ = !q || p.cliente.toLowerCase().includes(q) || String(p.creditoId).includes(q);
+      const okQ = !q || p.cliente.toLowerCase().includes(q) || String(p.creditoId).toLowerCase().includes(q);
       return okEstado && okQ;
     });
   }, [planes, filtroEstado, busqueda]);
 
-  const planActual = planes.find((p) => p.id === seleccionadoId) ?? filtrados[0] ?? null;
+  const planSeleccionadoLista = planes.find((p) => p.id === seleccionadoId) ?? filtrados[0] ?? null;
+  const planActual =
+    detallePlan && planSeleccionadoLista && detallePlan.id === planSeleccionadoLista.id
+      ? detallePlan
+      : planSeleccionadoLista;
+
+  function reloadAll() {
+    reloadPlanes();
+    reloadStats();
+    if (planActual && !isMock && !esSolicitante) {
+      void cargarDetalle(planActual.id);
+    }
+  }
+
+  async function cargarDetalle(id: number) {
+    setSeleccionadoId(id);
+    if (isMock || esSolicitante) return;
+    try {
+      const det = await api.get<PlanPago>("m4", `/planes/${id}`, { silencioso: true });
+      setDetallePlan(det);
+    } catch {
+      /* conserva datos de la lista */
+    }
+  }
 
   async function procesarMora() {
+    setEnviando(true);
     try {
-      await api.post("m4", "/mora/procesar", {}, { silencioso: isMock });
+      await api.post("m4", "/mora/procesar", {});
       toast.success("Mora recalculada y recordatorios automáticos despachados.");
-      setLocales(null);
-      reload();
+      reloadAll();
     } catch {
-      if (isMock) {
-        toast.success("Simulado: mora recalculada (WhatsApp -3d, SMS día 0, Email +5d).");
-      }
+      /* toast mostrado por api.ts */
+    } finally {
+      setEnviando(false);
     }
   }
 
   async function generarReporteBuro() {
+    setEnviando(true);
     try {
-      await api.post("m4", "/reportes/buro", {}, { silencioso: isMock });
-      toast.success("Reporte de cartera en mora generado para burós de crédito.");
+      await api.post("m4", "/reportes/buro", {});
+      toast.success("Reporte del periodo generado para burós de crédito.");
+      reloadAll();
     } catch {
-      if (isMock) {
-        toast.success("Simulado: reporte regulatorio de mora exportado para burós.");
-      }
+      /* toast mostrado por api.ts */
+    } finally {
+      setEnviando(false);
     }
   }
 
-  async function registrarPago(plan: PlanPago, cuota: Cuota) {
-    const pendiente = Math.max(0, cuota.total - cuota.pagado);
+  async function registrarPago(cuota: Cuota) {
+    const pendiente = Math.max(0.01, Math.round((Number(cuota.total) - Number(cuota.pagado)) * 100) / 100);
+    setEnviando(true);
     try {
-      await api.post("m4", "/pagos", { cuotaId: cuota.id, monto: pendiente, canal: "BILLETERA" }, { silencioso: isMock });
+      await api.post("m4", "/pagos", {
+        cuotaId: cuota.id,
+        monto: pendiente,
+        canal: "BILLETERA",
+      });
       toast.success(`Pago de ${formatUsd(pendiente)} registrado en cuota #${cuota.numero}.`);
-      setLocales(null);
-      reload();
+      reloadAll();
     } catch {
-      if (isMock) {
-        setLocales(
-          planes.map((p) => {
-            if (p.id !== plan.id) return p;
-            const cuotas = (p.cuotas ?? []).map((c) =>
-              c.id === cuota.id ? { ...c, pagado: c.total, estado: "PAGADA" as const, diasMora: 0 } : c,
-            );
-            const todasPagadas = cuotas.length > 0 && cuotas.every((c) => c.estado === "PAGADA");
-            return { ...p, cuotas, estado: todasPagadas ? "CANCELADO" : "VIGENTE" };
-          }),
-        );
-        toast.success(`Simulado: cuota #${cuota.numero} pagada (${formatUsd(pendiente)}).`);
-      }
+      /* toast mostrado por api.ts */
+    } finally {
+      setEnviando(false);
     }
   }
 
   async function enviarRecordatorio(plan: PlanPago) {
+    setEnviando(true);
     try {
-      await api.post(
-        "m4",
-        `/planes/${plan.id}/recordatorio`,
-        { canal: canalRecordatorio },
-        { silencioso: isMock },
-      );
+      await api.post("m4", `/planes/${plan.id}/recordatorio`, {
+        canal: canalRecordatorio,
+        mensaje: `Recordatorio de cuota pendiente (${plan.cliente})`,
+      });
       toast.success(`Recordatorio enviado por ${canalRecordatorio}.`);
-      setLocales(null);
-      reload();
+      reloadAll();
     } catch {
-      if (isMock) {
-        setLocales(
-          planes.map((p) =>
-            p.id === plan.id
-              ? {
-                  ...p,
-                  gestiones: [
-                    {
-                      id: Date.now(),
-                      planId: p.id,
-                      canal: canalRecordatorio,
-                      mensaje: `Recordatorio manual por ${canalRecordatorio}`,
-                      resultado: "ENTREGADO",
-                      fecha: new Date().toISOString(),
-                    },
-                    ...(p.gestiones ?? []),
-                  ],
-                }
-              : p,
-          ),
-        );
-        toast.success(`Simulado: recordatorio registrado por ${canalRecordatorio}.`);
-      }
+      /* toast mostrado por api.ts */
+    } finally {
+      setEnviando(false);
     }
   }
 
@@ -164,36 +168,18 @@ export default function Modulo4CobranzaPage() {
       toast.error("Ingresa un monto válido para el acuerdo de pago.");
       return;
     }
+    setEnviando(true);
     try {
-      await api.post("m4", `/planes/${plan.id}/acuerdos`, { monto: montoNum }, { silencioso: isMock });
+      await api.post("m4", `/planes/${plan.id}/acuerdos`, {
+        monto: montoNum,
+        detalle: `Acuerdo de pago por ${formatUsd(montoNum)}`,
+      });
       toast.success("Acuerdo de pago registrado.");
-      setLocales(null);
-      reload();
+      reloadAll();
     } catch {
-      if (isMock) {
-        setLocales(
-          planes.map((p) =>
-            p.id === plan.id
-              ? {
-                  ...p,
-                  acuerdos: [
-                    {
-                      id: Date.now(),
-                      planId: p.id,
-                      tipo: "ACUERDO_PAGO",
-                      detalle: { monto: montoNum },
-                      estado: "ACTIVO",
-                      creadoPor: rol?.usuario ?? "Gestor Cobranza",
-                      fecha: new Date().toISOString(),
-                    },
-                    ...(p.acuerdos ?? []),
-                  ],
-                }
-              : p,
-          ),
-        );
-        toast.success(`Simulado: acuerdo por ${formatUsd(montoNum)} registrado.`);
-      }
+      /* toast mostrado por api.ts */
+    } finally {
+      setEnviando(false);
     }
   }
 
@@ -202,25 +188,18 @@ export default function Modulo4CobranzaPage() {
       toast.error("RN-4.4: Solo se pueden reestructurar planes en estado EN_MORA.");
       return;
     }
+    setEnviando(true);
     try {
-      await api.post(
-        "m4",
-        `/planes/${plan.id}/reestructurar`,
-        { nuevoPlazoMeses: Number(nuevoPlazo) || 12 },
-        { silencioso: isMock },
-      );
-      toast.success("Plan reestructurado correctamente.");
-      setLocales(null);
-      reload();
+      await api.post("m4", `/planes/${plan.id}/reestructurar`, {
+        plazoMeses: Number(nuevoPlazo) || 12,
+        detalle: `Reestructuración a ${nuevoPlazo} meses`,
+      });
+      toast.success(`Plan #${plan.id} reestructurado a ${nuevoPlazo} meses.`);
+      reloadAll();
     } catch {
-      if (isMock) {
-        setLocales(
-          planes.map((p) =>
-            p.id === plan.id ? { ...p, estado: "REESTRUCTURADO", plazoMeses: Number(nuevoPlazo) || 12 } : p,
-          ),
-        );
-        toast.success(`Simulado: plan #${plan.id} reestructurado a ${nuevoPlazo} meses.`);
-      }
+      /* toast mostrado por api.ts */
+    } finally {
+      setEnviando(false);
     }
   }
 
@@ -232,14 +211,14 @@ export default function Modulo4CobranzaPage() {
         icono={ReceiptText}
         acciones={
           <>
-            <DataSourceBadge isMock={isMock} loading={loading} />
-            <Button variant="outline" size="sm" onClick={procesarMora}>
+            <DataSourceBadge isMock={isMock} loading={loadingStats} />
+            <Button variant="outline" size="sm" disabled={enviando || !puedeProcesar} onClick={procesarMora}>
               <CalendarClock className="size-4" /> Procesar mora
             </Button>
-            <Button variant="outline" size="sm" onClick={generarReporteBuro}>
+            <Button variant="outline" size="sm" disabled={enviando || !puedeProcesar} onClick={generarReporteBuro}>
               <FileWarning className="size-4" /> Reporte buró
             </Button>
-            <Button variant="outline" size="sm" onClick={reload}>
+            <Button variant="outline" size="sm" onClick={reloadAll}>
               <RefreshCw className="size-4" />
             </Button>
           </>
@@ -249,9 +228,19 @@ export default function Modulo4CobranzaPage() {
       {isMock && (
         <Alert>
           <ShieldAlert className="size-4" />
-          <AlertTitle>Modo conectado a mocks de NeoLend</AlertTitle>
+          <AlertTitle>Servicio ms-modulo4 sin conexión</AlertTitle>
           <AlertDescription>
-            El microservicio <code className="font-mono">ms-modulo4 (:3004)</code> aún no responde. Las acciones de pago, recordatorio y reestructuración se simulan localmente.
+            Mostrando datos simulados mientras <code className="font-mono">ms-modulo4 (:3004)</code> arranca.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {!isMock && !esCobranza && (
+        <Alert>
+          <ShieldAlert className="size-4" />
+          <AlertTitle>Permisos de gestión por rol</AlertTitle>
+          <AlertDescription>
+            Con tu rol actual puedes consultar la cartera y procesar mora/reportes; las acciones de <strong>recordatorio manual, acuerdos y reestructuración</strong> requieren rol <code className="font-mono">COBRANZA</code>.
           </AlertDescription>
         </Alert>
       )}
@@ -261,14 +250,14 @@ export default function Modulo4CobranzaPage() {
         <KpiCard
           titulo="Planes en cartera"
           valor={stats.total}
-          detalle={`${stats.activos} vigentes / seguimiento`}
+          detalle={`${stats.activos} activos en seguimiento`}
           icono={ReceiptText}
           loading={loadingStats}
         />
         <KpiCard
           titulo="Morosidad actual"
           valor={`${stats.moraPct ?? 0}%`}
-          detalle="Sobre saldo colocado"
+          detalle="Sobre saldo pendiente"
           icono={AlertTriangle}
           tono="danger"
           loading={loadingStats}
@@ -284,7 +273,7 @@ export default function Modulo4CobranzaPage() {
         <KpiCard
           titulo="Recuperado del mes"
           valor={formatUsd(stats.recuperadoMes ?? 0)}
-          detalle="Pagos + acuerdos aplicados"
+          detalle="Pagos aplicados en el periodo"
           icono={CheckCircle2}
           tono="ok"
           loading={loadingStats}
@@ -325,7 +314,7 @@ export default function Modulo4CobranzaPage() {
           </CardHeader>
           <CardContent>
             {loading ? (
-              <TableSkeleton filas={4} />
+              <TableSkeleton filas={5} />
             ) : filtrados.length === 0 ? (
               <EmptyState titulo="Sin planes en este filtro" descripcion="Cambia el estado o limpia la búsqueda." />
             ) : (
@@ -341,19 +330,19 @@ export default function Modulo4CobranzaPage() {
                   {filtrados.map((plan) => (
                     <TableRow
                       key={plan.id}
-                      onClick={() => setSeleccionadoId(plan.id)}
+                      onClick={() => void cargarDetalle(plan.id)}
                       className="cursor-pointer transition-colors duration-150"
                       data-state={planActual?.id === plan.id ? "selected" : undefined}
                     >
                       <TableCell>
                         <p className="font-medium text-foreground">{plan.cliente}</p>
                         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <span className="font-mono">Créd. #{plan.creditoId}</span>
+                          <span className="font-mono">{plan.creditoId}</span>
                           <BandaBadge banda={plan.segmento} />
                         </div>
                       </TableCell>
                       <TableCell className="tabular-nums">
-                        <p className="font-medium">{formatUsd(plan.monto)}</p>
+                        <p className="font-medium">{formatUsd(Number(plan.monto))}</p>
                         <p className="text-xs text-muted-foreground">
                           {plan.plazoMeses}m · {plan.tasa}%
                         </p>
@@ -381,7 +370,7 @@ export default function Modulo4CobranzaPage() {
                         Plan #{planActual.id} · {planActual.cliente}
                       </CardTitle>
                       <CardDescription>
-                        Crédito #{planActual.creditoId} · {formatUsd(planActual.monto)} a {planActual.plazoMeses} cuotas ({planActual.tasa}%)
+                        Crédito {planActual.creditoId} · {formatUsd(Number(planActual.monto))} a {planActual.plazoMeses} cuotas ({planActual.tasa}%)
                       </CardDescription>
                     </div>
                     <EstadoBadge estado={planActual.estado} />
@@ -393,6 +382,7 @@ export default function Modulo4CobranzaPage() {
                       <TableRow>
                         <TableHead>#</TableHead>
                         <TableHead>Total</TableHead>
+                        <TableHead>Pagado</TableHead>
                         <TableHead>Mora</TableHead>
                         <TableHead>Estado</TableHead>
                         <TableHead className="text-right">Acción</TableHead>
@@ -402,7 +392,8 @@ export default function Modulo4CobranzaPage() {
                       {(planActual.cuotas ?? []).map((c) => (
                         <TableRow key={c.id}>
                           <TableCell className="tabular-nums">{c.numero}</TableCell>
-                          <TableCell className="tabular-nums">{formatUsd(c.total)}</TableCell>
+                          <TableCell className="tabular-nums">{formatUsd(Number(c.total))}</TableCell>
+                          <TableCell className="tabular-nums">{formatUsd(Number(c.pagado))}</TableCell>
                           <TableCell className="tabular-nums">{c.diasMora > 0 ? `${c.diasMora} días` : "Al día"}</TableCell>
                           <TableCell>
                             <EstadoBadge estado={c.estado} />
@@ -411,8 +402,8 @@ export default function Modulo4CobranzaPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              disabled={c.estado === "PAGADA"}
-                              onClick={() => registrarPago(planActual, c)}
+                              disabled={c.estado === "PAGADA" || enviando || !puedePagar}
+                              onClick={() => registrarPago(c)}
                             >
                               {c.estado === "PAGADA" ? "Pagada" : "Registrar pago"}
                             </Button>
@@ -446,11 +437,17 @@ export default function Modulo4CobranzaPage() {
                         </Button>
                       ))}
                     </div>
-                    <Button size="sm" className="w-full" onClick={() => enviarRecordatorio(planActual)}>
-                      <Send className="size-3.5" /> Enviar por {canalRecordatorio}
+                    <Button
+                      size="sm"
+                      className="w-full"
+                      disabled={enviando || !esCobranza}
+                      onClick={() => enviarRecordatorio(planActual)}
+                    >
+                      <Send className="size-3.5" />{" "}
+                      {esCobranza ? `Enviar por ${canalRecordatorio}` : "Requiere rol COBRANZA"}
                     </Button>
                     <ul className="space-y-2 pt-1 text-xs">
-                      {(planActual.gestiones ?? []).slice(0, 3).map((g) => (
+                      {(planActual.gestiones ?? []).slice(0, 4).map((g) => (
                         <li key={g.id} className="rounded-lg border border-border bg-background p-2.5">
                           <div className="flex justify-between font-medium">
                             <span>{g.canal}</span>
@@ -479,7 +476,12 @@ export default function Modulo4CobranzaPage() {
                           value={montoAcuerdo}
                           onChange={(e) => setMontoAcuerdo(e.target.value)}
                         />
-                        <Button size="sm" variant="outline" disabled={!esCobranza} onClick={() => crearAcuerdo(planActual)}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={enviando || !esCobranza}
+                          onClick={() => crearAcuerdo(planActual)}
+                        >
                           Acordar
                         </Button>
                       </div>
@@ -498,7 +500,7 @@ export default function Modulo4CobranzaPage() {
                         />
                         <Button
                           size="sm"
-                          disabled={!esCobranza || planActual.estado !== "EN_MORA"}
+                          disabled={enviando || !esCobranza || planActual.estado !== "EN_MORA"}
                           onClick={() => reestructurar(planActual)}
                         >
                           Reestructurar
