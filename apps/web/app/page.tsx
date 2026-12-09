@@ -80,7 +80,7 @@ export default function PanelAnaliticaPage() {
           <>
             <DataSourceBadge isMock={algunMock} loading={cargando} />
             {puedeVer(rol, "/modulo1/auditoria") && (
-              <Button variant="outline" size="sm" render={<Link href="/modulo1/auditoria" />}>
+              <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/modulo1/auditoria" />}>
                 <ShieldCheck /> Auditoría regulatoria
               </Button>
             )}
