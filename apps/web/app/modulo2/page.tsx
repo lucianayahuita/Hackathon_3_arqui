@@ -26,6 +26,8 @@ import { useApi } from "@/lib/use-api";
 import { cn } from "@/lib/utils";
 
 const FUENTE: Record<FuenteBuro, string> = { EN_VIVO: "Buró en vivo", CACHE: "Caché 24 h", SIN_BURO: "Sin buró (−40 pts)" };
+// El backend manda decimales crudos (0.5800000000000001): se redondean solo para mostrar.
+const redondear = (v: unknown) => (typeof v === "number" ? Math.round(v * 100) / 100 : (v as string));
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-BO", { hour: "2-digit", minute: "2-digit" });
 
 export default function ScoringPage() {
@@ -65,7 +67,7 @@ export default function ScoringPage() {
 
   async function activarModelo(modelo: ModeloScoring) {
     try {
-      await api.post("m2", "/modelos/activar", { ranura: modelo.ranura });
+      await api.post("m2", "/modelos/activar", { version: modelo.version });
       toast.success(`Modelo ${modelo.version} activo en ranura ${modelo.ranura.toLowerCase()} sin downtime`);
       await modelos.reload();
     } catch {
@@ -185,7 +187,7 @@ export default function ScoringPage() {
             ) : actual ? (
               <>
                 <ScoreGauge score={actual.score} banda={actual.banda} duracionMs={actual.duracionMs} />
-                <ShapBars items={actual.shap} />
+                <ShapBars items={actual.shap.map((i) => ({ ...i, valor: redondear(i.valor), aporte: Number(redondear(i.aporte)) }))} />
                 <p className="text-xs text-muted-foreground">
                   El modelo no usa variables demográficas protegidas (edad, género). Aporte = peso × (valor − media).
                 </p>
