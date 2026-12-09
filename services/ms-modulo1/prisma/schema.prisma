@@ -19,6 +19,42 @@ model Registro {
   actualizadoEn DateTime @updatedAt
 }
 
+model EventoCredito {
+  id Int @id @default(autoincrement())
+  streamId String
+  version Int
+  tipo String
+  datos Json
+  actor Json
+  fecha DateTime @default(now())
+  hashPrevio String
+  hash String
+  firma String
+  @@unique([streamId, version])
+}
+
+model SolicitudVista {
+  id String @id
+  usuario String
+  clienteDoc String
+  clienteNombre String
+  canal String
+  comercioId String?
+  monto Float
+  plazoMeses Int
+  estado String
+  score Int?
+  banda String?
+  riesgoFraude String?
+  motivo String?
+  tasa Float @default(0)
+  activo Boolean @default(true)
+  creadoEn DateTime @default(now())
+  decididoEn DateTime?
+  tiempoDecisionMs Int?
+  @@index([usuario, estado])
+}
+
 // Auditoría append-only: nunca se actualiza ni se borra
 model Auditoria {
   id       Int      @id @default(autoincrement())

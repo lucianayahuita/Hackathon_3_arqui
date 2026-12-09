@@ -1,9 +1,10 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Consumer, Kafka, logLevel, Producer } from 'kafkajs';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventoDto } from './evento.dto';
 import { ScoringService } from '../scoring/scoring.service';
+import { CifradoEventosService } from '../seguridad/cifrado-eventos.service';
 
 type Canal = 'kafka' | 'http';
 
@@ -24,7 +25,7 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
   private consumer?: Consumer;
   private kafkaListo = false;
 
-  constructor(private prisma: PrismaService, private scoring: ScoringService) {}
+  constructor(private prisma: PrismaService, private scoring: ScoringService, private cifradoEventos: CifradoEventosService) {}
 
   onModuleInit() {
     if (this.modo !== 'kafka') {
@@ -57,6 +58,7 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
               await this.procesar(evento, 'kafka');
             } catch (e) {
               this.logger.error(`Mensaje inválido: ${(e as Error).message}`);
+              throw e; // No confirmar mensajes cuyo descifrado o scoring falló.
             }
           },
         });
@@ -115,11 +117,12 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
   async procesar(evento: EventoDto, canal: Canal) {
     const ya = await this.prisma.eventoRecibido.findUnique({ where: { id: evento.id } });
     if (ya) return { duplicado: true };
+    // Validar y procesar antes de confirmar: un fallo puede volver a intentarse.
+    await this.manejar(evento);
     await this.prisma.eventoRecibido.create({
       data: { id: evento.id, tipo: evento.tipo, origen: evento.origen, datos: evento.datos as object, canal },
     });
     this.logger.log(`← [${canal}] ${evento.tipo} desde ${evento.origen}`);
-    await this.manejar(evento);
     return { duplicado: false };
   }
 
@@ -129,10 +132,15 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
         const solicitudId = String(evento.datos.solicitudId ?? '');
         const documento = String(evento.datos.documento ?? '');
         if (!solicitudId || !documento) {
-          this.logger.warn('Evento creditos.solicitud.recibida sin solicitudId o documento');
-          break;
+          throw new BadRequestException('El evento requiere solicitudId y documento cifrado');
         }
-        const decision = await this.scoring.calcular({ solicitudId, documento });
+        let documentoClaro: string;
+        try {
+          documentoClaro = this.cifradoEventos.descifrar(documento);
+        } catch {
+          throw new BadRequestException('Documento del evento inválido o clave de transporte incompatible');
+        }
+        const decision = await this.scoring.calcular({ solicitudId, documento: documentoClaro });
         await this.publicar('scoring.score.calculado', {
           solicitudId: decision.solicitudId,
           score: decision.score,
