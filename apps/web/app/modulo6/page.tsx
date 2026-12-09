@@ -2,7 +2,8 @@
 
 /**
  * Módulo 6 · Identidad, Fraude Biométrico Local (Data Residency) y Educación Gamificada.
- * Dueño: Axl (back: Elias). Conectado con useApi + MOCKS_NEOLEND.m6 como fallback.
+ * Dueño: Axl (back: Elias · ms-modulo6 :3006).
+ * Conectado al backend real vía /api/m6/* con fallback a MOCKS_NEOLEND.m6.
  */
 import {
   Award,
@@ -14,6 +15,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trophy,
   UserX,
 } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
@@ -31,6 +33,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataSourceBadge, RiesgoBadge } from "@/components/widgets";
 import { api } from "@/lib/api";
 import { MOCKS_NEOLEND } from "@/lib/mocks";
+import { useRol } from "@/lib/rol";
 import type {
   CursoEducacion,
   PerfilGamificado,
@@ -40,142 +43,129 @@ import type {
 } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
+type CursoConProgreso = CursoEducacion & { miProgreso?: ProgresoCurso | null };
+
 export default function Modulo6FraudeEducacionPage() {
+  const rol = useRol();
+  const rolUpper = (rol?.id ?? "").toUpperCase();
+  const esSolicitante = rolUpper === "SOLICITANTE";
+  const esAdmin = rolUpper === "ADMIN" || !rol;
+  const puedeVerFraude = esAdmin || rolUpper === "ANALISTA";
+
   const {
     data: verificacionesApi,
     loading: loadingFraude,
-    isMock,
-    reload,
+    isMock: isMockFraude,
+    reload: reloadFraude,
   } = useApi<VerificacionFraude[]>("m6", "/fraude/verificaciones", MOCKS_NEOLEND.m6.verificaciones);
-  const { data: cursosApi, loading: loadingCursos } = useApi<CursoEducacion[]>(
-    "m6",
-    "/cursos",
-    MOCKS_NEOLEND.m6.cursos,
-  );
-  const { data: statsApi, loading: loadingStats } = useApi<StatsM6>("m6", "/stats", MOCKS_NEOLEND.m6.stats);
+
+  const {
+    data: cursosApi,
+    loading: loadingCursos,
+    isMock: isMockCursos,
+    reload: reloadCursos,
+  } = useApi<CursoConProgreso[]>("m6", "/cursos", MOCKS_NEOLEND.m6.cursos);
+
+  const {
+    data: rankingApi,
+    reload: reloadRanking,
+  } = useApi<PerfilGamificado[]>("m6", "/ranking?limit=5", [MOCKS_NEOLEND.m6.perfil]);
+
+  const {
+    data: perfilApi,
+    reload: reloadPerfil,
+  } = useApi<PerfilGamificado>("m6", "/perfil", MOCKS_NEOLEND.m6.perfil);
+
+  const {
+    data: statsApi,
+    loading: loadingStats,
+    isMock: isMockStats,
+    reload: reloadStats,
+  } = useApi<StatsM6>("m6", "/stats", MOCKS_NEOLEND.m6.stats);
+
+  const isMock = isMockStats && isMockFraude && isMockCursos;
   const stats = statsApi ?? MOCKS_NEOLEND.m6.stats;
-  const cursos = cursosApi ?? MOCKS_NEOLEND.m6.cursos;
-
-  const [verificacionesLocal, setVerificacionesLocal] = useState<VerificacionFraude[] | null>(null);
-  const verificaciones = verificacionesLocal ?? verificacionesApi ?? MOCKS_NEOLEND.m6.verificaciones;
-
-  const [progresos, setProgresos] = useState<ProgresoCurso[]>(MOCKS_NEOLEND.m6.progreso);
-  const [perfil, setPerfil] = useState<PerfilGamificado>(MOCKS_NEOLEND.m6.perfil);
+  const cursos: CursoConProgreso[] = cursosApi ?? MOCKS_NEOLEND.m6.cursos;
+  const verificaciones = verificacionesApi ?? MOCKS_NEOLEND.m6.verificaciones;
+  const ranking = rankingApi ?? [MOCKS_NEOLEND.m6.perfil];
+  const perfil = perfilApi ?? MOCKS_NEOLEND.m6.perfil;
 
   const [filtroRiesgo, setFiltroRiesgo] = useState("TODOS");
   const [docRobado, setDocRobado] = useState("");
-  const [fuenteRobado, setFuenteRobado] = useState("SEGIP_ALERTA");
+  const [fuenteRobado, setFuenteRobado] = useState("Denuncia policial");
+  const [docVerificar, setDocVerificar] = useState("8000001");
+  const [enviando, setEnviando] = useState(false);
 
   const filtradas = useMemo(() => {
     return verificaciones.filter((v) => filtroRiesgo === "TODOS" || v.riesgo === filtroRiesgo);
   }, [verificaciones, filtroRiesgo]);
 
+  function reloadAll() {
+    reloadStats();
+    reloadFraude();
+    reloadCursos();
+    reloadRanking();
+    if (esSolicitante) reloadPerfil();
+  }
+
   async function reportarIdentidadRobada(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!docRobado.trim()) {
-      toast.error("Ingresa un documento o hash para registrar en la base local.");
+    if (docRobado.trim().length < 4) {
+      toast.error("El documento debe tener al menos 4 caracteres.");
       return;
     }
+    setEnviando(true);
     try {
-      await api.post(
-        "m6",
-        "/fraude/identidades-robadas",
-        { documento: docRobado.trim(), fuente: fuenteRobado.trim() || "LISTA_INTERNA" },
-        { silencioso: isMock },
-      );
-      toast.success("Identidad robada registrada localmente (AES-256-GCM).");
+      await api.post("m6", "/fraude/identidades-robadas", {
+        documento: docRobado.trim(),
+        fuente: fuenteRobado.trim() || "Lista interna",
+      });
+      toast.success("Identidad robada registrada localmente (SHA-256 + AES-256-GCM).");
       setDocRobado("");
-      reload();
+      reloadAll();
     } catch {
-      if (isMock) {
-        toast.success(`Simulado: documento ${docRobado.trim()} cifrado y agregado a IdentidadRobada local.`);
-        setDocRobado("");
-      }
+      /* toast de error mostrado automáticamente por api.ts */
+    } finally {
+      setEnviando(false);
     }
   }
 
-  async function simularVerificacion() {
+  async function ejecutarVerificacion() {
+    if (!docVerificar.trim()) {
+      toast.error("Ingresa un documento para verificar.");
+      return;
+    }
+    setEnviando(true);
     try {
-      await api.post(
+      const solicitudId = `SOL-${Date.now().toString().slice(-4)}`;
+      const res = await api.post<VerificacionFraude>("m6", "/fraude/verificar", {
+        solicitudId,
+        documento: docVerificar.trim(),
+        dispositivo: "web-portal",
+      });
+      toast.success(`Verificación ${solicitudId}: riesgo ${res.riesgo} (${res.duracionMs} ms).`);
+      reloadAll();
+    } catch {
+      /* toast de error mostrado automáticamente por api.ts */
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  async function avanzarCurso(curso: CursoConProgreso) {
+    setEnviando(true);
+    try {
+      const res = await api.post<{ mensaje?: string; completado?: boolean }>(
         "m6",
-        "/fraude/verificar",
-        { solicitudId: 105, documento: "8942102" },
-        { silencioso: isMock },
+        `/cursos/${curso.id}/progreso`,
+        { modulos: 1 },
       );
-      toast.success("Verificación biométrica local ejecutada.");
-      setVerificacionesLocal(null);
-      reload();
+      toast.success(res?.mensaje ?? `Avance registrado en "${curso.titulo}".`);
+      reloadAll();
     } catch {
-      if (isMock) {
-        const nueva: VerificacionFraude = {
-          id: Date.now(),
-          solicitudId: 105 + verificaciones.length,
-          documentoHash: "sha256:c4ca4238...b92",
-          similitudMax: 0.18,
-          coincidencias: [],
-          reglasActivadas: [],
-          riesgo: "BAJO",
-          duracionMs: 380,
-          fecha: new Date().toISOString(),
-        };
-        setVerificacionesLocal([nueva, ...verificaciones]);
-        toast.success("Simulado: verificación biométrica local completada en 380 ms (riesgo BAJO).");
-      }
-    }
-  }
-
-  async function avanzarCurso(curso: CursoEducacion) {
-    const actual = progresos.find((p) => p.cursoId === curso.id);
-    const paso = Math.ceil(100 / Math.max(1, curso.modulos));
-    const siguientePct = Math.min(100, (actual?.avancePct ?? 0) + paso);
-
-    try {
-      await api.post("m6", `/cursos/${curso.id}/progreso`, { avancePct: siguientePct }, { silencioso: isMock });
-      toast.success(
-        siguientePct === 100
-          ? `Curso completado: +${curso.bonoScore} pts de score y -${curso.bonoTasaPct}% en tasa.`
-          : `Avance actualizado al ${siguientePct}%.`,
-      );
-      reload();
-    } catch {
-      if (isMock) {
-        const yaCompletado = actual?.avancePct === 100;
-        if (yaCompletado) {
-          toast.error("RN-6.5: Este curso ya fue completado y bonificado anteriormente.");
-          return;
-        }
-        setProgresos((prev) => {
-          const existe = prev.some((p) => p.cursoId === curso.id);
-          const item: ProgresoCurso = {
-            id: actual?.id ?? Date.now(),
-            documento: perfil.documento,
-            cursoId: curso.id,
-            avancePct: siguientePct,
-            completadoEn: siguientePct === 100 ? new Date().toISOString() : null,
-            puntos: Math.round((curso.puntos * siguientePct) / 100),
-          };
-          return existe ? prev.map((p) => (p.cursoId === curso.id ? item : p)) : [...prev, item];
-        });
-        if (siguientePct === 100) {
-          setPerfil((prev) => {
-            const puntosTotales = prev.puntosTotales + curso.puntos;
-            const nivel = puntosTotales >= 350 ? "ORO" : puntosTotales >= 180 ? "PLATA" : "BRONCE";
-            return {
-              ...prev,
-              puntosTotales,
-              nivel,
-              insignias: prev.insignias.includes(curso.titulo)
-                ? prev.insignias
-                : [...prev.insignias, `Certificado: ${curso.titulo.split(" ")[0]}`],
-            };
-          });
-          toast.success(
-            `Simulado: curso completado al 100% (+${curso.bonoScore} score → M2, -${curso.bonoTasaPct}% tasa → M1).`,
-          );
-        } else {
-          toast.success(`Simulado: avance en "${curso.titulo}" al ${siguientePct}%.`);
-        }
-      }
+      /* toast de error (incluyendo 403 si no es SOLICITANTE o 409 si ya completó) lo muestra api.ts */
+    } finally {
+      setEnviando(false);
     }
   }
 
@@ -187,8 +177,8 @@ export default function Modulo6FraudeEducacionPage() {
         icono={ShieldCheck}
         acciones={
           <>
-            <DataSourceBadge isMock={isMock} loading={loadingFraude} />
-            <Button variant="outline" size="sm" onClick={reload}>
+            <DataSourceBadge isMock={isMock} loading={loadingStats} />
+            <Button variant="outline" size="sm" onClick={reloadAll}>
               <RefreshCw className="size-4" /> Actualizar
             </Button>
           </>
@@ -198,9 +188,9 @@ export default function Modulo6FraudeEducacionPage() {
       {isMock && (
         <Alert>
           <ShieldAlert className="size-4" />
-          <AlertTitle>Modo conectado a mocks de NeoLend</AlertTitle>
+          <AlertTitle>Servicio ms-modulo6 sin conexión</AlertTitle>
           <AlertDescription>
-            El microservicio <code className="font-mono">ms-modulo6 (:3006)</code> aún no responde. Puedes probar verificaciones locales y avance de cursos en modo simulado.
+            Mostrando datos simulados mientras <code className="font-mono">ms-modulo6 (:3006)</code> arranca.
           </AlertDescription>
         </Alert>
       )}
@@ -239,7 +229,7 @@ export default function Modulo6FraudeEducacionPage() {
         />
       </div>
 
-      <Tabs defaultValue="fraude" className="space-y-4">
+      <Tabs defaultValue={esSolicitante ? "educacion" : "fraude"} className="space-y-4">
         <TabsList>
           <TabsTrigger value="fraude">
             <Fingerprint className="size-4" /> Fraude Biométrico Local
@@ -251,6 +241,16 @@ export default function Modulo6FraudeEducacionPage() {
 
         {/* TAB 1: Fraude Biométrico */}
         <TabsContent value="fraude" className="space-y-4">
+          {!puedeVerFraude && (
+            <Alert>
+              <ShieldAlert className="size-4" />
+              <AlertTitle>Acceso restringido por rol</AlertTitle>
+              <AlertDescription>
+                La bandeja de fraude biométrico requiere rol <code className="font-mono">ANALISTA</code> o <code className="font-mono">ADMIN</code>.
+              </AlertDescription>
+            </Alert>
+          )}
+
           <div className="grid gap-4 lg:grid-cols-12">
             <Card className="lg:col-span-8">
               <CardHeader>
@@ -261,9 +261,17 @@ export default function Modulo6FraudeEducacionPage() {
                       Similitud coseno ≥ 0.90 o velocidad sospechosa activa riesgo ALTO y bloquea el crédito en M1.
                     </CardDescription>
                   </div>
-                  <Button size="sm" variant="outline" onClick={simularVerificacion}>
-                    <Fingerprint className="size-4" /> Ejecutar verificación
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={docVerificar}
+                      onChange={(e) => setDocVerificar(e.target.value)}
+                      placeholder="CI a verificar"
+                      className="h-8 w-32 font-mono text-xs"
+                    />
+                    <Button size="sm" variant="outline" disabled={enviando || !esAdmin} onClick={ejecutarVerificacion}>
+                      <Fingerprint className="size-4" /> Verificar
+                    </Button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-2">
                   {["TODOS", "BAJO", "MEDIO", "ALTO"].map((r) => (
@@ -282,13 +290,13 @@ export default function Modulo6FraudeEducacionPage() {
                 {loadingFraude ? (
                   <TableSkeleton filas={4} />
                 ) : filtradas.length === 0 ? (
-                  <EmptyState titulo="Sin verificaciones en este nivel" descripcion="Cambia el filtro de riesgo." />
+                  <EmptyState titulo="Sin verificaciones en este nivel" descripcion="Cambia el filtro de riesgo o ejecuta una verificación." />
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Solicitud</TableHead>
-                        <TableHead>Documento (Hash)</TableHead>
+                        <TableHead>Documento (SHA-256)</TableHead>
                         <TableHead>Similitud</TableHead>
                         <TableHead>Riesgo</TableHead>
                         <TableHead>Duración</TableHead>
@@ -297,10 +305,10 @@ export default function Modulo6FraudeEducacionPage() {
                     <TableBody>
                       {filtradas.map((v) => (
                         <TableRow key={v.id}>
-                          <TableCell className="font-mono text-xs">#{v.solicitudId}</TableCell>
+                          <TableCell className="font-mono text-xs">{v.solicitudId}</TableCell>
                           <TableCell>
-                            <p className="font-mono text-xs text-foreground">{v.documentoHash}</p>
-                            {v.reglasActivadas.length > 0 && (
+                            <p className="max-w-48 truncate font-mono text-xs text-foreground">{v.documentoHash}</p>
+                            {Array.isArray(v.reglasActivadas) && v.reglasActivadas.length > 0 && (
                               <p className="mt-0.5 text-[11px] text-rose-700 dark:text-rose-400">
                                 {v.reglasActivadas.join(" · ")}
                               </p>
@@ -336,12 +344,12 @@ export default function Modulo6FraudeEducacionPage() {
               <CardContent>
                 <form onSubmit={reportarIdentidadRobada} className="space-y-3.5">
                   <div className="space-y-1.5">
-                    <Label htmlFor="m6-doc">Documento de identidad</Label>
+                    <Label htmlFor="m6-doc">Documento de identidad (mín. 4)</Label>
                     <Input
                       id="m6-doc"
                       value={docRobado}
                       onChange={(e) => setDocRobado(e.target.value)}
-                      placeholder="Ej. 4512980"
+                      placeholder="Ej. 9123456"
                       required
                     />
                   </div>
@@ -351,10 +359,10 @@ export default function Modulo6FraudeEducacionPage() {
                       id="m6-fuente"
                       value={fuenteRobado}
                       onChange={(e) => setFuenteRobado(e.target.value)}
-                      placeholder="SEGIP_ALERTA / DENUNCIA_POLICIAL"
+                      placeholder="Denuncia policial / SEGIP"
                     />
                   </div>
-                  <Button type="submit" variant="destructive" className="w-full">
+                  <Button type="submit" variant="destructive" className="w-full" disabled={enviando || !puedeVerFraude}>
                     Registrar en lista local
                   </Button>
                 </form>
@@ -365,41 +373,77 @@ export default function Modulo6FraudeEducacionPage() {
 
         {/* TAB 2: Educación Financiera Gamificada */}
         <TabsContent value="educacion" className="space-y-4">
-          <div className="grid gap-4 lg:grid-cols-12">
-            {/* Perfil Gamificado */}
-            <Card className="lg:col-span-4">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Award className="size-5 text-primary" /> Perfil gamificado
-                </CardTitle>
-                <CardDescription>
-                  Completar cursos suma puntos al score (hasta +30) y reduce la tasa de interés (hasta -3%).
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex items-baseline justify-between rounded-xl border border-border bg-background p-4">
-                  <div>
-                    <p className="text-xs text-muted-foreground">Nivel actual</p>
-                    <p className="text-xl font-bold text-foreground">{perfil.nivel}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-xs text-muted-foreground">Puntos</p>
-                    <p className="text-2xl font-bold text-primary tabular-nums">{perfil.puntosTotales}</p>
-                  </div>
-                </div>
+          {!esSolicitante && (
+            <Alert>
+              <GraduationCap className="size-4" />
+              <AlertTitle>Regla de rol para cursos</AlertTitle>
+              <AlertDescription>
+                Puedes explorar el catálogo y el ranking con tu rol actual; para avanzar módulos y recibir bonificaciones, cambia al rol <code className="font-mono">SOLICITANTE</code>.
+              </AlertDescription>
+            </Alert>
+          )}
 
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-muted-foreground">Insignias obtenidas</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {perfil.insignias.map((ins) => (
-                      <Badge key={ins} variant="secondary" className="gap-1">
-                        <Sparkles className="size-3 text-primary" /> {ins}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+          <div className="grid gap-4 lg:grid-cols-12">
+            {/* Perfil + Ranking */}
+            <div className="space-y-4 lg:col-span-4">
+              {esSolicitante && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Award className="size-5 text-primary" /> Mi perfil gamificado
+                    </CardTitle>
+                    <CardDescription>
+                      Completar cursos suma puntos al score (+30 máx.) y reduce la tasa (hasta -3%).
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="flex items-baseline justify-between rounded-xl border border-border bg-background p-4">
+                      <div>
+                        <p className="text-xs text-muted-foreground">Nivel actual</p>
+                        <p className="text-xl font-bold text-foreground">{perfil.nivel}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xs text-muted-foreground">Puntos</p>
+                        <p className="text-2xl font-bold text-primary tabular-nums">{perfil.puntosTotales}</p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(perfil.insignias ?? []).map((ins) => (
+                        <Badge key={ins} variant="secondary" className="gap-1">
+                          <Sparkles className="size-3 text-primary" /> {ins}
+                        </Badge>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Trophy className="size-4 text-primary" /> Ranking de solicitantes
+                  </CardTitle>
+                  <CardDescription>Top perfiles por puntos en educación financiera.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {ranking.map((r, idx) => (
+                    <div
+                      key={r.documento}
+                      className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-semibold text-muted-foreground">#{idx + 1}</span>
+                        <div>
+                          <p className="font-medium text-foreground">{r.documento}</p>
+                          <p className="text-[11px] text-muted-foreground">{r.nivel}</p>
+                        </div>
+                      </div>
+                      <span className="font-semibold text-primary tabular-nums">{r.puntosTotales} pts</span>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            </div>
 
             {/* Catálogo de Cursos */}
             <div className="grid gap-4 sm:grid-cols-2 lg:col-span-8">
@@ -407,9 +451,8 @@ export default function Modulo6FraudeEducacionPage() {
                 <TableSkeleton filas={3} />
               ) : (
                 cursos.map((curso) => {
-                  const prog = progresos.find((p) => p.cursoId === curso.id);
-                  const pct = prog?.avancePct ?? 0;
-                  const completado = pct === 100;
+                  const pct = curso.miProgreso?.avancePct ?? 0;
+                  const completado = pct >= 100 || Boolean(curso.miProgreso?.completadoEn);
                   return (
                     <Card key={curso.id} className="flex flex-col justify-between">
                       <CardHeader>
@@ -432,11 +475,15 @@ export default function Modulo6FraudeEducacionPage() {
                         <Button
                           size="sm"
                           variant={completado ? "outline" : "default"}
-                          disabled={completado}
+                          disabled={completado || enviando || !esSolicitante}
                           className="w-full"
                           onClick={() => avanzarCurso(curso)}
                         >
-                          {completado ? "Completado y bonificado" : "Avanzar siguiente módulo"}
+                          {completado
+                            ? "Completado y bonificado"
+                            : esSolicitante
+                              ? "Avanzar siguiente módulo"
+                              : "Requiere rol SOLICITANTE"}
                         </Button>
                       </CardContent>
                     </Card>

@@ -46,16 +46,31 @@ import { useApi } from "@/lib/use-api";
 
 export default function Modulo1CreditosPage() {
   const rol = useRol();
-  const esAnalista = !rol || rol.id === "admin" || rol.id === "analista" || rol.nombre.toLowerCase().includes("analista");
+  const rolUpper = (rol?.id ?? "").toUpperCase();
+  const esSolicitante = rolUpper === "SOLICITANTE";
+  const esAnalista = !rol || rolUpper === "ADMIN" || rolUpper === "ANALISTA" || rol.nombre.toLowerCase().includes("analista");
+  const rutaListado = esSolicitante ? "/solicitudes/mias" : "/solicitudes";
 
   const {
     data: solicitudesApi,
     loading,
-    isMock,
-    reload,
-  } = useApi<SolicitudVista[]>("m1", "/solicitudes", MOCKS_NEOLEND.m1.solicitudes);
-  const { data: statsApi, loading: loadingStats } = useApi<StatsM1>("m1", "/stats", MOCKS_NEOLEND.m1.stats);
+    isMock: isMockLista,
+    reload: reloadLista,
+  } = useApi<SolicitudVista[]>("m1", rutaListado, MOCKS_NEOLEND.m1.solicitudes);
+  const {
+    data: statsApi,
+    loading: loadingStats,
+    isMock: isMockStats,
+    reload: reloadStats,
+  } = useApi<StatsM1>("m1", "/stats", MOCKS_NEOLEND.m1.stats);
+
+  const isMock = isMockLista && isMockStats;
   const stats = statsApi ?? MOCKS_NEOLEND.m1.stats;
+
+  function reload() {
+    reloadLista();
+    reloadStats();
+  }
 
   // Permite reflejar cambios locales cuando el backend aún no está arriba (modo simulado)
   const [locales, setLocales] = useState<SolicitudVista[] | null>(null);
@@ -133,7 +148,6 @@ export default function Modulo1CreditosPage() {
           monto: montoNum,
           plazoMeses: Number(plazoMeses) || 6,
           canal,
-          canalPreferido,
         },
         { silencioso: isMock },
       );
@@ -520,10 +534,10 @@ export default function Modulo1CreditosPage() {
                     </div>
                   </div>
 
-                  <Alert variant={iraRevisionManual ? "destructive" : "default"}>
+                  <Alert>
                     <AlertTitle>
                       {iraRevisionManual
-                        ? "Escalamiento a revisión manual (> USD 500)"
+                        ? "Aviso: escalará a revisión manual (> USD 500)"
                         : "Elegible para aprobación automática (≤ USD 500)"}
                     </AlertTitle>
                     <AlertDescription>
