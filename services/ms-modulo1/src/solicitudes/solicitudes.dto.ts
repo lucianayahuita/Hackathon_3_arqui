@@ -41,3 +41,9 @@ export class ListarSolicitudesDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200)
   limit?: number;
 }
+
+export class ResolverRevisionDto {
+  @ApiProperty({ example: 'Evidencia SHAP e historial de servicios públicos favorables' })
+  @IsString() @MinLength(5, { message: 'El motivo debe tener al menos 5 caracteres' }) @MaxLength(500)
+  motivo!: string;
+}
