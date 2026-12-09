@@ -24,6 +24,14 @@ import { cn } from "@/lib/utils";
 
 const BANDAS = ["A", "B", "C", "D"] as const;
 
+/** Campos extra que devuelve GET /fondos/:id/metricas del backend de M5 (no están en el tipo compartido). */
+type MetricasExtra = {
+  metodoTir?: string;
+  tirCalculable?: boolean;
+  saldoEnMora?: number;
+  morosidadPorSegmento?: { banda: string; saldoMora: number; saldoTotal: number; moraPct: number }[];
+};
+
 export default function InversionistasPage() {
   const m = modulo("m5");
   const rol = useRol();
@@ -64,11 +72,15 @@ export default function InversionistasPage() {
   const pos = posiciones.data ?? [];
 
   // Morosidad por segmento = saldo en mora / saldo total, por banda.
+  // El backend de M5 ya la calcula (morosidadPorSegmento); si no viene (mock), se calcula aquí.
+  const extra = metricas.data as (MetricaSnapshot & MetricasExtra) | null;
   const moraPorBanda = BANDAS.map((b) => {
     const deBanda = pos.filter((p) => p.banda === b);
-    const saldo = deBanda.reduce((a, p) => a + p.saldo, 0);
-    const enMora = deBanda.filter((p) => p.diasMora > 0).reduce((a, p) => a + p.saldo, 0);
-    return { banda: b, saldo, pct: saldo > 0 ? (enMora / saldo) * 100 : 0, creditos: deBanda.length };
+    const delBack = extra?.morosidadPorSegmento?.find((x) => x.banda === b);
+    const saldo = delBack?.saldoTotal ?? deBanda.reduce((a, p) => a + p.saldo, 0);
+    const enMora = delBack?.saldoMora ?? deBanda.filter((p) => p.diasMora > 0).reduce((a, p) => a + p.saldo, 0);
+    const pct = delBack?.moraPct ?? (saldo > 0 ? (enMora / saldo) * 100 : 0);
+    return { banda: b, saldo, pct, creditos: deBanda.length };
   });
 
   const colocadoPct = fondo ? (fondo.capitalColocado / fondo.capitalComprometido) * 100 : 0;
@@ -120,14 +132,14 @@ export default function InversionistasPage() {
           valor={<span className="tabular-nums">{metricas.data ? `${metricas.data.tir.toFixed(1)}%` : "—"}</span>}
           tono="ok"
           loading={!metricas.data}
-          detalle={ultima ? `Actualizado ${ultima}` : undefined}
+          detalle={ultima ? `Actualizado ${ultima}${extra?.metodoTir ? " · Newton-Raphson" : ""}` : undefined}
         />
         <KpiCard
           titulo="Morosidad"
           valor={<span className="tabular-nums">{metricas.data ? `${metricas.data.moraPct.toFixed(1)}%` : "—"}</span>}
           tono={(metricas.data?.moraPct ?? 0) > 10 ? "danger" : "warn"}
           loading={!metricas.data}
-          detalle="Saldo en mora / saldo total"
+          detalle={extra?.saldoEnMora !== undefined ? `En mora ${formatUsd(extra.saldoEnMora)}` : "Saldo en mora / saldo total"}
         />
         <KpiCard
           titulo="Capital colocado"
@@ -205,7 +217,7 @@ export default function InversionistasPage() {
                   {BANDAS.map((b) => {
                     const exp = metricas.data!.exposicion.find((e) => e.nombre === b)?.cantidad ?? 0;
                     const lim = fondo.limiteExposicionPct[b] ?? 0;
-                    const margen = lim - exp;
+                    const margen = Math.round((lim - exp) * 10) / 10;
                     return (
                       <TableRow key={b}>
                         <TableCell>
