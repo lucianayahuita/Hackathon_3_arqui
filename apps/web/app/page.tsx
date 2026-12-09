@@ -5,7 +5,7 @@
  * NO es un microservicio: agrega GET /stats y GET /health de los 6 servicios vía gateway
  * y se refresca cada 5 s.
  */
-import { Activity, Banknote, Clock, FileCheck2, RefreshCw, Server, TrendingDown, Zap } from "lucide-react";
+import { Activity, Banknote, Clock, FileCheck2, RefreshCw, Server, ShieldCheck, TrendingDown, Zap } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ import { api } from "@/lib/api";
 import { MOCKS_NEOLEND } from "@/lib/mocks";
 import { INICIO, MODULOS, type ModKey } from "@/lib/modules";
 import type { Health, StatsBase, StatsM1, StatsM2, StatsM3, StatsM4, StatsM5, StatsM6 } from "@/lib/types";
+import { puedeVer, useRol } from "@/lib/rol";
 import { checkHealth } from "@/lib/use-api";
 
 type Fila = { key: ModKey; stats: StatsBase; isMock: boolean; health: Health | null };
@@ -32,6 +33,7 @@ const etiqueta = (s: string) => s.replace(/_/g, " ").toLowerCase().replace(/^\w/
 export default function PanelAnaliticaPage() {
   const [filas, setFilas] = useState<Fila[] | null>(null);
   const [actualizando, setActualizando] = useState(false);
+  const rol = useRol();
 
   const cargar = useCallback(async () => {
     setActualizando(true);
@@ -77,6 +79,11 @@ export default function PanelAnaliticaPage() {
         acciones={
           <>
             <DataSourceBadge isMock={algunMock} loading={cargando} />
+            {puedeVer(rol, "/modulo1/auditoria") && (
+              <Button variant="outline" size="sm" render={<Link href="/modulo1/auditoria" />}>
+                <ShieldCheck /> Auditoría regulatoria
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={cargar} disabled={actualizando}>
               <RefreshCw className={actualizando ? "animate-spin" : ""} /> Actualizar
             </Button>

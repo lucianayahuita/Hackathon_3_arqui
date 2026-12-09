@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { EmptyState, PageHeader, TableSkeleton } from "@/components/shared";
-import { DataSourceBadge, FirmaBadge } from "@/components/widgets";
+import { DataSourceBadge, FirmaBadge, formatUsd } from "@/components/widgets";
 import { api } from "@/lib/api";
 import { MOCKS_NEOLEND } from "@/lib/mocks";
 import type { EventoCredito, VerificacionAuditoria } from "@/lib/types";
@@ -21,12 +21,28 @@ import { useApi } from "@/lib/use-api";
 
 const fecha = (iso: string) => new Date(iso).toLocaleString("es-BO", { dateStyle: "short", timeStyle: "medium" });
 
+type CreditoAuditado = {
+  streamId: string;
+  eventos: number;
+  ultimaFecha: string;
+  cliente: string | null;
+  monto: number | null;
+  estado: string | null;
+};
+
+const CREDITOS_MOCK: CreditoAuditado[] = [
+  { streamId: "101", eventos: 3, ultimaFecha: new Date().toISOString(), cliente: "María Elena Quispe", monto: 420, estado: "APROBADA_AUTOMATICA" },
+];
+
 export default function AuditoriaPage() {
-  const [creditoId, setCreditoId] = useState("101");
-  const [buscado, setBuscado] = useState("101");
+  const creditos = useApi<CreditoAuditado[]>("m1", "/auditoria/creditos", CREDITOS_MOCK);
+  const [creditoId, setCreditoId] = useState("");
+  const [elegido, setElegido] = useState<string | null>(null);
+  // Sin elección, se audita el crédito con actividad más reciente.
+  const buscado = elegido ?? creditos.data?.[0]?.streamId ?? "101";
   const traza = useApi<EventoCredito[]>(
     "m1",
-    `/auditoria/creditos/${buscado}`,
+    `/auditoria/creditos/${encodeURIComponent(buscado)}`,
     MOCKS_NEOLEND.m1.eventosCredito.filter((e) => String(e.streamId) === buscado),
   );
   const [verif, setVerif] = useState<VerificacionAuditoria | null>(null);
@@ -38,6 +54,7 @@ export default function AuditoriaPage() {
       const r = await api.get<VerificacionAuditoria>("m1", "/auditoria/verificar", { silencioso: true });
       setVerif(r);
       if (r.valido) toast.success(`Cadena íntegra: ${r.eventos} eventos verificados`);
+      else toast.error(`Alteración detectada: ${r.primerError?.motivo ?? "revisar la cadena"}`);
     } catch {
       setVerif(MOCKS_NEOLEND.m1.verificacionAuditoria);
     } finally {
@@ -77,7 +94,9 @@ export default function AuditoriaPage() {
           <AlertTitle>{verif.valido ? "Cadena íntegra" : "Alteración detectada"}</AlertTitle>
           <AlertDescription>
             <span className="tabular-nums">{verif.eventos}</span> eventos revisados
-            {verif.primerError ? ` · primer error en el evento #${JSON.stringify(verif.primerError)}` : " · todas las firmas Ed25519 y hashes coinciden."}
+            {verif.primerError
+              ? ` · primer error en el evento #${verif.primerError.id} (crédito ${verif.primerError.streamId}): ${verif.primerError.motivo}`
+              : " · todas las firmas Ed25519 y hashes coinciden."}
           </AlertDescription>
         </Alert>
       )}
@@ -89,13 +108,13 @@ export default function AuditoriaPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <form
-            className="flex max-w-sm gap-2"
+            className="flex max-w-xl gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              setBuscado(creditoId.trim());
+              if (creditoId.trim()) setElegido(creditoId.trim());
             }}
           >
-            <Input value={creditoId} onChange={(e) => setCreditoId(e.target.value)} placeholder="ID del crédito" className="tabular-nums" />
+            <Input value={creditoId} onChange={(e) => setCreditoId(e.target.value)} placeholder="ID del crédito (UUID)" className="font-mono text-xs" />
             <Button type="submit" variant="outline">
               <Search /> Buscar
             </Button>
@@ -103,6 +122,25 @@ export default function AuditoriaPage() {
               <RefreshCw />
             </Button>
           </form>
+
+          {creditos.data && creditos.data.length > 0 && (
+            <div className="flex flex-wrap gap-2" aria-label="Créditos con eventos">
+              {creditos.data.slice(0, 8).map((c) => (
+                <Button
+                  key={c.streamId}
+                  type="button"
+                  size="sm"
+                  variant={c.streamId === buscado ? "default" : "outline"}
+                  onClick={() => setElegido(c.streamId)}
+                >
+                  {c.cliente ?? c.streamId.slice(0, 8)}
+                  <span className="tabular-nums opacity-70">
+                    {c.monto !== null ? ` · ${formatUsd(c.monto)}` : ""} · {c.eventos} ev.
+                  </span>
+                </Button>
+              ))}
+            </div>
+          )}
 
           {!traza.data ? (
             <TableSkeleton />
@@ -117,7 +155,7 @@ export default function AuditoriaPage() {
                       <span className="text-muted-foreground tabular-nums">v{ev.version} · </span>
                       {ev.tipo}
                     </span>
-                    <FirmaBadge valido={verif ? verif.valido : true} hash={ev.hash} />
+                    <FirmaBadge valido={!!ev.firma && (verif ? verif.valido || verif.primerError?.id !== ev.id : true)} hash={ev.hash} />
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {ev.actor.usuario} ({ev.actor.rol}) · <span className="tabular-nums">{fecha(ev.fecha)}</span>
