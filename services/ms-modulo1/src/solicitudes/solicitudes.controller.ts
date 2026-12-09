@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Headers, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles, RolesGuard } from './roles.guard';
-import { CrearSolicitudDto, ListarSolicitudesDto } from './solicitudes.dto';
+import { CrearSolicitudDto, ListarSolicitudesDto, ResolverRevisionDto } from './solicitudes.dto';
 import { SolicitudesService } from './solicitudes.service';
 
 @ApiTags('solicitudes')
@@ -28,4 +28,25 @@ export class SolicitudesController {
   @Get()
   @Roles('ANALISTA', 'ADMIN')
   listar(@Query() q: ListarSolicitudesDto) { return this.service.listar(q); }
+
+  @Get(':id/eventos')
+  @Roles('ANALISTA', 'SUPERINTENDENCIA', 'ADMIN')
+  @ApiOperation({ summary: 'Stream inmutable de eventos (Event Sourcing) de una solicitud' })
+  eventos(@Param('id') id: string) {
+    return this.service.eventosDe(id);
+  }
+
+  @Post(':id/aprobar')
+  @Roles('ANALISTA', 'ADMIN')
+  @ApiOperation({ summary: 'Aprobar manualmente una solicitud en REVISION_MANUAL' })
+  aprobar(@Param('id') id: string, @Body() dto: ResolverRevisionDto, @Headers('x-usuario') usuario: string, @Headers('x-rol') rol: string) {
+    return this.service.resolverRevision(id, 'aprobar', dto.motivo, usuario, rol);
+  }
+
+  @Post(':id/rechazar')
+  @Roles('ANALISTA', 'ADMIN')
+  @ApiOperation({ summary: 'Rechazar manualmente una solicitud en REVISION_MANUAL' })
+  rechazar(@Param('id') id: string, @Body() dto: ResolverRevisionDto, @Headers('x-usuario') usuario: string, @Headers('x-rol') rol: string) {
+    return this.service.resolverRevision(id, 'rechazar', dto.motivo, usuario, rol);
+  }
 }

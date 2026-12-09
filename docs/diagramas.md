@@ -151,3 +151,26 @@ flowchart TB
   KFA <-->|"Replicación MirrorMaker 2"| KFB
   DBA <-->|"Replicación TLS 1.3"| DBB
 ```
+
+## 7. Diseño de la Estrategia de Circuit Breaker (Buró IBM Z SOAP)
+
+```mermaid
+stateDiagram-v2
+  [*] --> CERRADO
+  CERRADO --> CERRADO : SOAP OK (< 3 s) / guarda CacheBuro (24 h)
+  CERRADO --> ABIERTO : 3 fallos o timeouts consecutivos
+  ABIERTO --> ABIERTO : 15 s activos → sirve CacheBuro o SIN_BURO (-40 pts)
+  ABIERTO --> SEMIABIERTO : Transcurren 15 s (ventana de enfriamiento)
+  SEMIABIERTO --> CERRADO : 1 llamada de prueba exitosa (< 3 s)
+  SEMIABIERTO --> ABIERTO : Falla la llamada de prueba (reinicia 15 s)
+```
+
+| Componente / Parámetro | Valor diseñado | Implementación en `ms-modulo2` |
+|---|---|---|
+| **Rate Limiter (Token Bucket)** | Máx. **10 consultas/s** | `src/buro/rate-limiter.ts` |
+| **Timeout SOAP** | **3.000 ms** (protege SLA < 60 s ante latencias de 8–15 s) | `src/buro/soap-client.ts` |
+| **Umbral de apertura** | **3 fallos/timeouts consecutivos** → `ABIERTO` | `src/buro/circuit-breaker.ts` |
+| **Tiempo en estado `ABIERTO`** | **15 segundos** → pasa a `SEMIABIERTO` (1 prueba) | `src/buro/circuit-breaker.ts` |
+| **Caché inteligente (`CacheBuro`)** | TTL **24 horas** por documento (`fuenteBuro = CACHE`) | `src/buro/buro.service.ts` |
+| **Fallback sin caché** | `fuenteBuro = SIN_BURO` con penalización conservadora (**−40 pts**) | `src/scoring/motor-scoring.ts` |
+| **Observabilidad y demo** | `GET /buro/estado` y `POST /buro/simulacion` | `src/buro/buro.controller.ts` |

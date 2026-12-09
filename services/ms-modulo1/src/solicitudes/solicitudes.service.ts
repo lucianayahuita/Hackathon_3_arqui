@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { createCipheriv, randomBytes, randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -66,6 +66,60 @@ export class SolicitudesService {
       orderBy: { creadoEn: 'desc' }, take: q.limit ?? 50,
     });
     return solicitudes.map(s => this.presentar(s));
+  }
+
+  async eventosDe(id: string) {
+    const eventos = await this.prisma.eventoCredito.findMany({
+      where: { streamId: id },
+      orderBy: { version: 'asc' },
+    });
+    if (!eventos.length) throw new NotFoundException(`No se encontraron eventos para la solicitud ${id}`);
+    return eventos;
+  }
+
+  async resolverRevision(id: string, accion: 'aprobar' | 'rechazar', motivo: string, usuario: string, rol: string) {
+    const fecha = new Date();
+    const aprobar = accion === 'aprobar';
+    const estado = aprobar ? 'APROBADA_MANUAL' : 'RECHAZADA';
+    const tipo = aprobar ? 'AprobadaManual' : 'Rechazada';
+
+    const actualizada = await this.prisma.$transaction(async tx => {
+      const actual = await tx.solicitudVista.findUnique({ where: { id } });
+      if (!actual) throw new NotFoundException(`Solicitud ${id} no encontrada`);
+      if (actual.estado !== 'REVISION_MANUAL') {
+        throw new BadRequestException(`Solo se pueden resolver solicitudes en REVISION_MANUAL (estado actual: ${actual.estado})`);
+      }
+      const ultimo = await tx.eventoCredito.findFirst({ where: { streamId: id }, orderBy: { version: 'desc' } });
+      const version = (ultimo?.version ?? 0) + 1;
+      const hashPrevio = ultimo?.hash ?? 'GENESIS';
+      const datos = { estado, motivo: motivo.trim(), monto: actual.monto, tasa: actual.tasa, banda: actual.banda };
+      const hash = hashEvento(hashPrevio, id, version, tipo, datos, fecha);
+
+      await tx.eventoCredito.create({
+        data: { streamId: id, version, tipo, datos, actor: { usuario, rol }, fecha, hashPrevio, hash, firma: '' },
+      });
+      const vista = await tx.solicitudVista.update({
+        where: { id },
+        data: { estado, motivo: motivo.trim(), decididoEn: fecha, tiempoDecisionMs: fecha.getTime() - actual.creadoEn.getTime() },
+      });
+      await tx.auditoria.create({
+        data: { accion: aprobar ? 'REVISION_APROBADA' : 'REVISION_RECHAZADA', entidad: 'Solicitud', entidadId: id, detalle: { usuario, rol, motivo: motivo.trim() } },
+      });
+      return vista;
+    });
+
+    const topic = aprobar ? 'creditos.credito.aprobado' : 'creditos.credito.rechazado';
+    await this.eventos.publicar(topic, {
+      id: actualizada.id,
+      creditoId: actualizada.id,
+      clienteNombre: actualizada.clienteNombre,
+      monto: actualizada.monto,
+      plazoMeses: actualizada.plazoMeses,
+      tasa: actualizada.tasa,
+      banda: actualizada.banda ?? 'B',
+      motivo: actualizada.motivo,
+    });
+    return this.presentar(actualizada);
   }
 
   private presentar<T extends { clienteDoc: string }>(solicitud: T) {

@@ -3,6 +3,7 @@
 Plataforma FinTech de **Crédito Digital con Scoring Alternativo** construida con **microservicios orientados a eventos**:
 6 servicios NestJS (Database per Service en PostgreSQL 16) + Redpanda (Kafka) con Plan B HTTP + Next.js 15 como Portal Web y API Gateway.
 
+- Repositorio GitHub: https://github.com/lucianayahuita/Hackathon_3_arqui
 - Kata oficial: [docs/KATA ARQUITECTÓNICO - ExamenFinal.docx](docs/KATA%20ARQUITECT%C3%93NICO%20-%20ExamenFinal.docx)
 - Informe 3ra Hackathon (plantilla adaptada): [docs/Informe_3RA_Hackathon_NeoLend.docx](docs/Informe_3RA_Hackathon_NeoLend.docx)
 - Plan del día: [PLAN_HACKATHON.md](PLAN_HACKATHON.md) · Reglas y dueños: [AGENTS.md](AGENTS.md)
