@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EventosService } from '../eventos/eventos.service';
 import { CrearSolicitudDto, ListarSolicitudesDto } from './solicitudes.dto';
 import { hashEvento } from './hash-evento';
+import { cifrarDocumentoEvento } from './documento-evento';
 
 @Injectable()
 export class SolicitudesService {
@@ -23,6 +24,7 @@ export class SolicitudesService {
     const cifrador = createCipheriv('aes-256-gcm', Buffer.from(clave, 'hex'), iv);
     const cifrado = Buffer.concat([cifrador.update(dto.documento.trim(), 'utf8'), cifrador.final()]);
     const clienteDoc = [iv, cifrador.getAuthTag(), cifrado].map(b => b.toString('base64')).join('.');
+    const documentoEvento = cifrarDocumentoEvento(dto.documento.trim(), clave);
     const id = randomUUID();
     const fecha = new Date();
     const datos = {
@@ -54,7 +56,7 @@ export class SolicitudesService {
       throw error;
     }
     // El documento no viaja en texto plano; tampoco se incluye el cifrado en la respuesta.
-    await this.eventos.publicar('creditos.solicitud.recibida', { id, solicitudId: id, clienteNombre: datos.clienteNombre, monto: dto.monto, plazoMeses: dto.plazoMeses, canal });
+    await this.eventos.publicar('creditos.solicitud.recibida', { id, solicitudId: id, documento: documentoEvento, clienteNombre: datos.clienteNombre, monto: dto.monto, plazoMeses: dto.plazoMeses, canal });
     return this.presentar(solicitud);
   }
 

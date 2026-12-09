@@ -132,6 +132,7 @@ test('registrar cifra el documento y evita exponerlo en la respuesta y publicaci
   assert.equal(resultado.estado, 'RECIBIDA');
   assert.ok(!('clienteDoc' in resultado));
   assert.ok(!JSON.stringify(publicaciones).includes(dto.documento));
+  assert.ok(publicaciones[0].datos.documento.startsWith('v1:'));
   const [iv, tag, cifrado] = guardados[0].datos.clienteDoc.split('.').map(v => Buffer.from(v, 'base64'));
   const descifrador = createDecipheriv('aes-256-gcm', Buffer.from(process.env.DATOS_CLAVE_HEX, 'hex'), iv);
   descifrador.setAuthTag(tag);
