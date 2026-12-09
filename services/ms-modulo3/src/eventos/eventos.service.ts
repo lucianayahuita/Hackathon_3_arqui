@@ -122,14 +122,20 @@ export class EventosService implements OnModuleInit, OnModuleDestroy {
     return { duplicado: false };
   }
 
-  /** TODO (dueño back): reacción de negocio a cada evento consumido. */
+  /** Reacciones de negocio registradas por los servicios de dominio. */
+  private readonly manejadores = new Map<string, (datos: Record<string, unknown>, evento: EventoDto) => Promise<unknown>>();
+
+  registrar(tipo: string, fn: (datos: Record<string, unknown>, evento: EventoDto) => Promise<unknown>) {
+    this.manejadores.set(tipo, fn);
+  }
+
   private async manejar(evento: EventoDto) {
-    switch (evento.tipo) {
-      // case 'modulo1.registro.creado':
-      //   await this.prisma.registro.create({ ... });
-      //   break;
-      default:
-        break;
+    const fn = this.manejadores.get(evento.tipo);
+    if (!fn) return;
+    try {
+      await fn(evento.datos ?? {}, evento);
+    } catch (e) {
+      this.logger.error(`Error al manejar ${evento.tipo}: ${(e as Error).message}`);
     }
   }
 

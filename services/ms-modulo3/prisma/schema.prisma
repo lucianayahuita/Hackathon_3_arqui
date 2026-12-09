@@ -1,4 +1,4 @@
-// Modelo de ejemplo. Reemplaza "Registro" por la entidad real del kata (ver contracts/).
+// Servicio de Desembolsos (M3) — db_modulo3. Contrato: contracts/modulo3.md
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,33 +8,66 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Registro {
-  id         Int      @id @default(autoincrement())
-  codigo     String   @unique
-  nombre     String
-  estado     String   @default("PENDIENTE") // PENDIENTE | EN_PROCESO | COMPLETADO | RECHAZADO
-  monto      Float    @default(0)
-  activo     Boolean  @default(true) // baja lógica
-  creadoEn   DateTime @default(now())
-  actualizadoEn DateTime @updatedAt
+model Desembolso {
+  id                  Int                 @id @default(autoincrement())
+  creditoId           String              @unique
+  beneficiario        String
+  monto               Float
+  canal               String
+  canalSolicitado     String
+  destino             String
+  estado              String              @default("PENDIENTE")
+  codigoRetiro        String?
+  codigoExpiraEn      DateTime?
+  referenciaProveedor String?
+  plazoMeses          Int                 @default(12)
+  tasa                Float               @default(24)
+  motivoFallo         String?
+  creadoEn            DateTime            @default(now())
+  completadoEn        DateTime?
+  intentos            IntentoDesembolso[]
+
+  @@index([estado])
+  @@index([canal])
+}
+
+model IntentoDesembolso {
+  id           Int        @id @default(autoincrement())
+  desembolsoId Int
+  desembolso   Desembolso @relation(fields: [desembolsoId], references: [id])
+  canal        String
+  resultado    String
+  detalle      String
+  duracionMs   Int
+  fecha        DateTime   @default(now())
+
+  @@index([desembolsoId])
+}
+
+model CanalConfig {
+  canal        String  @id
+  habilitado   Boolean @default(true)
+  tasaFalloPct Float   @default(10)
+  latenciaMs   Int     @default(300)
+  comision     Float   @default(0)
 }
 
 // Auditoría append-only: nunca se actualiza ni se borra
 model Auditoria {
-  id       Int      @id @default(autoincrement())
-  accion   String
-  entidad  String
+  id        Int      @id @default(autoincrement())
+  accion    String
+  entidad   String
   entidadId String
-  detalle  Json?
-  fecha    DateTime @default(now())
+  detalle   Json?
+  fecha     DateTime @default(now())
 }
 
 // Eventos recibidos (idempotencia + evidencia de consumo)
 model EventoRecibido {
-  id       String   @id // id del evento (uuid)
-  tipo     String
-  origen   String
-  datos    Json
-  canal    String   // kafka | http
-  fecha    DateTime @default(now())
+  id     String   @id
+  tipo   String
+  origen String
+  datos  Json
+  canal  String
+  fecha  DateTime @default(now())
 }
